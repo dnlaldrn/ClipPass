@@ -30,3 +30,9 @@ export const getBalances = () => call<Balances>('/api/balances')
 export const getCatalog = () => call<Catalog>('/api/catalog')
 export const getActivity = () => call<Activity>('/api/activity')
 export const claim = () => call<{ claims: Payout[] }>('/api/claim', { method: 'POST' })
+
+export type OwnerAction = 'revoke' | 'restore'
+export type OwnerTx = { id: string; xdr: string; owner: string; networkPassphrase: string }
+export const prepareOwner = (action: OwnerAction) => call<OwnerTx>('/api/owner/prepare', { method: 'POST', body: JSON.stringify({ action }) })
+export const submitOwner = (id: string, signedXdr: string) =>
+  call<{ hash: string }>('/api/owner/submit', { method: 'POST', body: JSON.stringify({ id, signedXdr }) })

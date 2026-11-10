@@ -15,6 +15,7 @@
     "dev:web": "npm -w @clippass/web run dev",
     "setup": "tsx scripts/setup.ts",
     "claim": "tsx scripts/claim.ts",
+    "revoke": "tsx scripts/revoke.ts",
     "demo": "tsx scripts/demo.ts"
   },
   "devDependencies": {

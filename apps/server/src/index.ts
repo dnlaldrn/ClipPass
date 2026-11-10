@@ -5,7 +5,7 @@ import { NoirAgentClient, keypairSigner, toStroops } from '@noirx402/agent-sdk'
 import { assertTestnetContracts, readEnv, XLM_SAC } from '@clippass/shared'
 import { createApp } from './app'
 import { JobStore } from './jobs'
-import { veloRouter } from './velo'
+import { veloRouter, type CardCheck } from './velo'
 import { QuoteStore } from './quotes'
 import { createVerifier } from './verifier'
 import { merchantRouter } from './merchant'
@@ -18,6 +18,7 @@ import { restoreSuccessFlag } from './rpcShim'
 import { loadArtists, payees } from './artists'
 import { catalogRouter } from './catalog'
 import { ActivityLog, activityRouter } from './activity'
+import { ownerRouter } from './owner'
 
 const rootEnv = fileURLToPath(new URL('../../../.env', import.meta.url))
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv) // local dev only; Render sets real env vars
@@ -41,7 +42,11 @@ const activity = new ActivityLog()
 const artistPayees = payees(artists)
 let clearBalances = () => {}
 startPaymentWatch(noir, verifier, env.DEVICE_HASH, (event) => { activity.recordPayment(event, artistPayees); clearBalances() })
-const canStart = async () => await noir.getEscrowBalance(env.DEVICE_HASH) >= toStroops('2')
+// A revoked agent (npm run revoke) would take the Velo fee and then be refused every payment, so it blocks checkout too.
+const canStart = async (): Promise<CardCheck> => {
+  if (!await noir.getPolicy(env.DEVICE_HASH)) return 'agent_off'
+  return await noir.getEscrowBalance(env.DEVICE_HASH) >= toStroops('2') ? 'ok' : 'no_funds'
+}
 
 const port = Number(process.env.PORT ?? 8787)
 const agent = keypairSigner(env.AGENT_SECRET) // the agent key lives only on the server
@@ -56,6 +61,7 @@ const routers = [
   claimRouter({ noir, artists, deviceHash: env.DEVICE_HASH, exposeInvalidate: (clear) => { clearBalances = clear } }),
   catalogRouter({ payees: artistPayees }),
   activityRouter({ activity }),
+  ownerRouter({ noir, deviceHash: env.DEVICE_HASH, agent: agent.publicKey, networkPassphrase: noir.config.networkPassphrase }),
 ]
 if (devRoutesEnabled(process.env)) {
   // Local dev only (DEV_ROUTES=1): create and start a job without a Velo checkout. Never set it on Render.

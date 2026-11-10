@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { AssetType, DecisionAction, JobView } from '@clippass/shared'
 import type { Balances, Payout } from './api'
 import { Lanes } from './Lanes'
@@ -26,11 +27,13 @@ const LANE_LABEL = Object.fromEntries(LANES.map(l => [l.type, l.label])) as Reco
 export type PayoutProps = { payouts: Payout[] | null; claiming: boolean; error: string | null; onClaim: () => void }
 
 /** The reel as data: no fetching and no sound, so the recorded sample can use it too. */
-export function ReelView({ job, balances, payout, finished = false, receiptHref, mode = 'live' }: {
+export function ReelView({ job, balances, payout, owner, finished = false, receiptHref, mode = 'live' }: {
   job: JobView
   /** null while loading; left out when the view has no live chain state to show. */
   balances?: Balances | null
   payout?: PayoutProps
+  /** The owner's kill switch, passed in so this view stays free of fetching. */
+  owner?: ReactNode
   finished?: boolean
   receiptHref: string
   mode?: ReelMode
@@ -47,6 +50,8 @@ export function ReelView({ job, balances, payout, finished = false, receiptHref,
   const latestLicense = job.licenses.at(-1)
   const latestPurchase = job.trace.find(d => d.hash === latestLicense?.hash && d.action === 'paid')
   const cardRefusal = job.trace.find(d => d.action === 'refused' && d.reason.includes('over_limit') && d.price)
+  const caught = job.trace.find(d => d.action === 'skip' && d.reason.startsWith('quote ')) // decide.ts: quote above the listed price
+  const revoked = job.trace.some(d => d.action === 'refused' && d.reason === 'no_agent')
   return <div className="job">
     <Reel frames={reelFrames(job.trace, job.licenses)} mode={mode} label="The reel: one frame per asset the agent planned, filled as each license is paid" />
     <header className="job-head">
@@ -63,10 +68,12 @@ export function ReelView({ job, balances, payout, finished = false, receiptHref,
         </>}
       </dl>
       {job.status === 'awaiting_payment' && !ended && <p className="hint">If you just paid, keep this page open while Velo checks the Testnet payment.</p>}
-      {(latestLicense || cardRefusal) && <div className="job-proof" aria-live="polite">
+      {(latestLicense || cardRefusal || caught || revoked) && <div className="job-proof" aria-live="polite">
         {latestLicense && <p><strong>{latestLicense.title}</strong> · {latestLicense.artist} · {xlm(latestLicense.price)} XLM · <a href={txLink(latestLicense.hash)} target="_blank" rel="noreferrer">View on Stellar</a></p>}
         {latestPurchase && <p>{latestPurchase.reason}</p>}
         {cardRefusal?.price && <p><strong>Refused by Noir.</strong> {cardRefusal.title ?? cardRefusal.assetId} costs {xlm(cardRefusal.price)} XLM. The demo card allows 1 XLM per purchase.</p>}
+        {caught && <p><strong>Caught by the agent.</strong> {caught.title ?? caught.assetId}: {caught.reason}. The agent passed on it.</p>}
+        {revoked && <p><strong>Stopped by the owner.</strong> The card’s owner revoked the agent, so Noir refused its next payment.</p>}
       </div>}
       <div className="budget-meter"><span><CountUp value={spent.toString()} /> of <CountUp value={job.budget} /> XLM spent</span><div role="meter" aria-label="License budget spent" aria-valuenow={Math.min(100, percent)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={xlm(spent.toString()) + ' of ' + xlm(job.budget) + ' XLM'}><span style={{ width: Math.min(100, percent) + '%' }} /></div></div>
     </header>
@@ -102,7 +109,7 @@ export function ReelView({ job, balances, payout, finished = false, receiptHref,
         {!balances && payouts && <ul className="payouts">{payouts.map(p => <li key={p.hash}><span>{p.name}: {xlm(p.amount)} XLM</span><Hash hash={p.hash} /></li>)}</ul>}
         <button onClick={payout.onClaim} disabled={payout.claiming}>{payout.claiming ? 'Paying out…' : 'Pay out artists'}</button>
         {payout.error && <p className="error" role="alert">{payout.error}</p>}
-      </div>}</aside>
+      </div>}{owner}</aside>
     </div>
   </div>
 }

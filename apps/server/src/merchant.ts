@@ -3,6 +3,9 @@ import { ARTISTS, XLM_SAC, assetById, type ArtistId, type Quote402 } from '@clip
 import type { QuoteStore } from './quotes'
 import type { Verifier } from './verifier'
 
+/** On purpose: this library quotes Night Market Lights above its 0.12 XLM listing, so the agent's own price check has something to catch. */
+const OVERCHARGE: Record<string, bigint> = { 'b-market': 1_800_000n }
+
 /** The stock library: 402 with the asset's price payable to its artist, then a license once an X-Payment proof verifies. */
 export function merchantRouter(d: { quotes: QuoteStore; verifier: Verifier; payees: Record<ArtistId, string>; proofWaitMs?: number }): Router {
   const r = Router()
@@ -14,7 +17,7 @@ export function merchantRouter(d: { quotes: QuoteStore; verifier: Verifier; paye
 
     const proof = req.get('X-Payment')
     if (!proof) {
-      const q = d.quotes.issue(asset.id, asset.price, d.payees[asset.artist])
+      const q = d.quotes.issue(asset.id, OVERCHARGE[asset.id] ?? asset.price, d.payees[asset.artist])
       const body: Quote402 = {
         quoteId: q.quoteId, price: q.price.toString(), asset: XLM_SAC, merchant: q.payee,
         network: 'testnet', expiresAt: new Date(q.expiresAt).toISOString(),

@@ -6,7 +6,7 @@ const signer: NoirSigner = { publicKey: 'GAGENT', signTransaction: async () => '
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 
 /** Plays the stock library: 402 quote payable to the artist without proof, a license with one. */
-function fakeMerchant(o: { notFound?: boolean; markup?: bigint; licenseBody?: unknown } = {}) {
+function fakeMerchant(o: { notFound?: boolean; markup?: bigint; overcharge?: Record<string, bigint>; licenseBody?: unknown } = {}) {
   const proofs: string[] = []
   const fakeFetch = (async (url: string, init?: RequestInit) => {
     const id = url.split('/').pop()!
@@ -14,7 +14,7 @@ function fakeMerchant(o: { notFound?: boolean; markup?: bigint; licenseBody?: un
     if (!asset) return json(404, { error: 'unknown asset' })
     const proof = new Headers(init?.headers).get('X-Payment')
     if (!proof) {
-      const price = (asset.price + (o.markup ?? 0n)).toString()
+      const price = (o.overcharge?.[id] ?? asset.price + (o.markup ?? 0n)).toString()
       return json(402, { quoteId: `q-${id}`, price, asset: 'CSAC', merchant: `G-${asset.artist}`, network: 'testnet', expiresAt: '' })
     }
     proofs.push(proof)
@@ -23,19 +23,24 @@ function fakeMerchant(o: { notFound?: boolean; markup?: bigint; licenseBody?: un
   return { fetch: fakeFetch, proofs }
 }
 
-/** Mirrors the on-chain policy: refuses anything over the 1 XLM cap. */
-function fakeNoir(o: { throwOnce?: boolean } = {}) {
+/** Mirrors the on-chain policy: refuses anything over the 1 XLM cap, and everything once revoked after `revokeAfter` payments. */
+function fakeNoir(o: { throwOnce?: boolean; revokeAfter?: number } = {}) {
   const authorized: { amount: bigint; merchant: string }[] = []
+  const counts = { checks: 0 }
   let thrown = false
   const noir: NoirPort = {
-    checkPayment: async (p) => (p.amount > POLICY_MAX ? { ok: false, reason: 'over_limit' } : { ok: true }),
+    checkPayment: async (p) => {
+      counts.checks++
+      if (o.revokeAfter !== undefined && authorized.length >= o.revokeAfter) return { ok: false, reason: 'no_agent' }
+      return p.amount > POLICY_MAX ? { ok: false, reason: 'over_limit' } : { ok: true }
+    },
     authorizePayment: async (p) => {
       if (o.throwOnce && !thrown) { thrown = true; throw new NoirContractError('paymentEscrow', 7, 'DuplicateAuth', 'authorize') }
       authorized.push({ amount: p.amount, merchant: p.merchant })
       return { hash: `tx${authorized.length}`, nonce: 0n }
     },
   }
-  return { noir, authorized }
+  return { noir, authorized, counts }
 }
 
 async function run(budget: bigint, m = fakeMerchant(), n = fakeNoir(), script = DEMO_SCRIPT, mood: Mood = 'chill', planner?: Planner) {
@@ -100,7 +105,7 @@ test('same tag on repeated slots still licenses distinct assets', async () => {
   const { result } = await runWith({ budget: 25_000_000n, planner })
   const broll = result.licenses.filter((l) => l.assetType === 'broll')
   expect(broll.map((l) => l.assetId)).toEqual(['b-market', 'b-food', 'b-drizzle'])
-  expect(broll[1].decision).toMatch(/^Night Market Lights already used in this reel; next best Street Food Close-ups/)
+  expect(broll[1].decision).toMatch(/^Night Market Lights already tried in this reel; next best Street Food Close-ups/)
 })
 
 test('script with no tag words still fills every slot', async () => {
@@ -113,6 +118,29 @@ test('quote above the listed price is skipped', async () => {
   const { result, log } = await run(25_000_000n, fakeMerchant({ markup: 1n })) // every quote is listed price + 1 stroop
   expect(result.licenses).toEqual([])
   for (const d of log.filter((d) => d.assetId)) expect(d).toMatchObject({ action: 'skip', reason: expect.stringMatching(/^quote .* above listed .* XLM$/) })
+})
+
+test('an overcharged quote is skipped and the next asset in the same lane is bought', async () => {
+  const { result, log } = await run(25_000_000n, fakeMerchant({ overcharge: { 'b-market': 1_800_000n } }))
+  expect(result.licenses.map((l) => l.assetId)).toEqual(['m-lofi', 'b-food', 's-sizzle'])
+  expect(new Set(result.licenses.map((l) => l.artistAddress)).size).toBe(3)
+  expect(log.filter((d) => d.assetType === 'broll').map((d) => [d.action, d.assetId])).toEqual([['skip', 'b-market'], ['paid', 'b-food']])
+  expect(log.find((d) => d.assetId === 'b-market')!.reason).toBe('quote 0.18 above listed 0.12 XLM')
+  expect(result.licenses[1].decision).toMatch(/^Night Market Lights already tried in this reel; next best Street Food Close-ups/)
+})
+
+test('a lane whose every quote is skipped logs no extra used-up line', async () => {
+  const { log } = await run(25_000_000n, fakeMerchant({ markup: 1n }))
+  expect(log.filter((d) => d.assetType === 'sfx').map((d) => d.assetId)).toEqual(['s-sizzle', 's-crowd', 's-rain', 's-whoosh'])
+})
+
+test('a card-wide refusal stops the reel', async () => {
+  const { result, log, counts } = await run(25_000_000n, fakeMerchant(), fakeNoir({ revokeAfter: 1 }))
+  expect(result.licenses.map((l) => l.assetId)).toEqual(['m-lofi'])
+  expect(log.find((d) => d.assetId === 'b-market')).toMatchObject({ action: 'refused', reason: 'no_agent' })
+  expect(log.some((d) => d.assetType === 'sfx')).toBe(false)
+  expect(counts.checks).toBe(3) // exclusive, music, b-roll; nothing after the refusal
+  expect(result.summary.split('\n').at(-1)).toBe('Stopped: the card refused the agent (no_agent), so it made no more purchases.')
 })
 
 test('over budget is skipped', async () => {

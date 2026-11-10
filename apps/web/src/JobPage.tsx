@@ -4,6 +4,7 @@ import { ApiError, claim, getBalances, getJob, type Balances, type Payout } from
 import { MAX_FAILED_POLLS, pollingEnded, showServerDown } from './jobState'
 import { ReelMissing, ServerDown } from './Notices'
 import { ReelView } from './ReelView'
+import { OwnerControls, ownerLink } from './OwnerControls'
 import { sound, type Cue } from './sound'
 
 const CUES: Record<DecisionAction, Cue> = { plan: 'advance', skip: 'advance', refused: 'refused', paid: 'paid', failed: 'refused', done: 'done' }
@@ -81,10 +82,12 @@ export function JobPage({ jobId }: { jobId: string }) {
     } finally { setClaiming(false) }
   }
   function retry() { sound.play('press'); setFailures(0); setAttempt(n => n + 1) }
-  if (missing) return <ReelMissing />
+  // After a server restart the reel is gone, but the owner must still reach Restore.
+  if (missing) return <><ReelMissing />{ownerLink() && <OwnerControls />}</>
   if (!job) return down ? <ServerDown onRetry={retry} /> : <p className="notice">Loading reel…</p>
   return <>
     {down && <ServerDown onRetry={retry} />}
-    <ReelView job={job} balances={balances} finished={finishedNow} receiptHref={`/jobs/${job.jobId}/receipt`} payout={{ payouts, claiming, error: claimError, onClaim }} />
+    <ReelView job={job} balances={balances} finished={finishedNow} receiptHref={`/jobs/${job.jobId}/receipt`} payout={{ payouts, claiming, error: claimError, onClaim }}
+      owner={ownerLink() ? <OwnerControls /> : undefined} />
   </>
 }

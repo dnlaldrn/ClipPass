@@ -194,6 +194,8 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .job-side .gauge-tag { grid-column: 2 / -1; margin-top: -6px; }
 .claim { display: grid; gap: 10px; margin-top: 32px; padding-top: 22px; border-top: 2px solid var(--frame); }
 .claim button { justify-self: start; }
+.owner h2 { margin: 0; }
+.owner-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .payouts { margin: 0; padding-left: 1.2em; }
 .payouts li { margin: 4px 0; }
 .payouts a { overflow-wrap: anywhere; }

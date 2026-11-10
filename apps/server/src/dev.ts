@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { DEMO_SCRIPT, MOODS, type Mood } from '@clippass/shared'
 import type { JobStore } from './jobs'
-import { checkCardFunding, parseBudget } from './velo'
+import { checkCardFunding, parseBudget, type CardCheck } from './velo'
 
 /** Dev-only routes are opt-in: hosts like Render don't set NODE_ENV, so an opt-out guard would expose them. */
 export const devRoutesEnabled = (env: Record<string, string | undefined>) => env.DEV_ROUTES === '1'
 
-export function devRouter(d: { jobs: JobStore; canStart: () => Promise<boolean>; onPaid: (id: string) => void }): Router {
+export function devRouter(d: { jobs: JobStore; canStart: () => Promise<CardCheck>; onPaid: (id: string) => void }): Router {
   const r = Router()
   r.post('/api/dev/jobs', async (req, res) => {
     const jobId = randomUUID()

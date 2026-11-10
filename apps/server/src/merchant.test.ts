@@ -56,6 +56,10 @@ test('exclusive quote is 20000000', async () => {
   expect((await request(setup().app).get('/api/assets/x-crown')).body.price).toBe('20000000')
 })
 
+test('Night Market Lights is quoted above its listed 0.12 XLM on purpose', async () => {
+  expect((await request(setup().app).get('/api/assets/b-market')).body.price).toBe('1800000')
+})
+
 test('proof whose event lands while the request waits is accepted', async () => {
   const { app, pay } = setup(2000)
   const { body: q } = await request(app).get('/api/assets/s-sizzle')

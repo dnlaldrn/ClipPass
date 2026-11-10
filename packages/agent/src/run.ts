@@ -1,5 +1,5 @@
 import { NoirContractError, fromStroops, type NoirAgentClient, type NoirSigner } from '@noirx402/agent-sdk'
-import { ARTISTS, type Decision, type License, type Mood } from '@clippass/shared'
+import { ARTISTS, type Asset, type Decision, type License, type Mood } from '@clippass/shared'
 import { makePlan } from './plan'
 import { pick } from './pick'
 import { decide } from './decide'
@@ -35,14 +35,13 @@ export async function runAgent(p: {
   const refusals: string[] = []
   const tried = new Set<string>() // paid or not, an asset is tried once per reel
   let spent = 0n
+  let stopped = null as string | null // a refusal for the whole card, not one asset, ends the reel
 
   log({ action: 'plan', reason: `budget ${fromStroops(p.budget)} XLM; plan: ${slots.map((s) => `${s.type} (${s.why})`).join('; ')}` })
 
-  for (const slot of slots) {
-    const picked = pick(slot, tried)
-    if (!picked) { log({ action: 'skip', assetType: slot.type, reason: `no unused ${slot.type} left` }); continue }
-    const { asset, why } = picked
-    tried.add(asset.id)
+  /** One purchase attempt. True when the agent itself passed on the quote, so the lane's next asset is worth a try. */
+  async function attempt(asset: Asset, why: string): Promise<boolean> {
+    let passed = false
     const at = { assetId: asset.id, assetType: asset.type, title: asset.title }
     let price = 0n
     let payee = ''
@@ -51,11 +50,12 @@ export async function runAgent(p: {
         price = BigInt(q.price)
         payee = q.merchant
         const d = decide(asset, price, p.budget - spent)
-        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason }); return null }
+        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason }); passed = true; return null }
         const check = await p.noir.checkPayment({ deviceHash: p.deviceHash, agent: p.agent.publicKey, asset: q.asset, amount: price })
         if (!check.ok) {
           log({ action: 'refused', ...at, price: q.price, reason: check.reason })
           refusals.push(`${asset.title} (${asset.type}, ${check.reason})`)
+          if (check.reason !== 'over_limit') stopped = check.reason // over_limit is this asset's price; the rest are the card's
           return null
         }
         const { hash } = await p.noir.authorizePayment({ agent: p.agent, deviceHash: p.deviceHash, merchant: q.merchant, asset: q.asset, amount: price })
@@ -83,6 +83,17 @@ export async function runAgent(p: {
       if (!(e instanceof NoirContractError)) throw e
       log({ action: 'failed', ...at, price: price.toString(), reason: `Noir contract error: ${e.errorName}` })
     }
+    return passed
+  }
+
+  for (const slot of slots) {
+    for (let first = true; ; first = false) {
+      const picked = pick(slot, tried)
+      if (!picked) { if (first) log({ action: 'skip', assetType: slot.type, reason: `no unused ${slot.type} left` }); break }
+      tried.add(picked.asset.id)
+      if (!await attempt(picked.asset, picked.why)) break
+    }
+    if (stopped) break
   }
 
   const artists = new Set(licenses.map((l) => l.artistAddress)).size
@@ -90,6 +101,7 @@ export async function runAgent(p: {
     `Licensed ${licenses.length} assets from ${artists} artists: ${licenses.map((l) => l.title).join(', ') || 'none'}.`,
     `Spent ${fromStroops(spent)} of ${fromStroops(p.budget)} XLM.`,
     refusals.length ? `Refused by card: ${refusals.join('; ')}.` : 'No card refusals.',
+    ...(stopped ? [`Stopped: the card refused the agent (${stopped}), so it made no more purchases.`] : []),
   ].join('\n')
   log({ action: 'done', reason: summary })
   return { licenses, spent, summary }

@@ -7,6 +7,17 @@ import { DEMO_REEL } from './reel/demo'
 import { MOODS } from './mirror'
 import { txLink, xlm } from './format'
 
+test('the start page shows the owner box only on the owner link, outside the checkout form', () => {
+  const start = () => renderToStaticMarkup(createElement(StartJob, { navigate: () => {} }))
+  expect(start()).not.toContain('Card owner')
+  vi.stubGlobal('location', { search: '?owner' })
+  try {
+    const html = start()
+    expect(html).toContain('Restore agent')
+    expect(html.indexOf('Card owner')).toBeGreaterThan(html.indexOf('</form>'))
+  } finally { vi.unstubAllGlobals() }
+})
+
 test('the composer comes before the replay and explains the fee alongside native controls', () => {
   const html = renderToStaticMarkup(createElement(StartJob, { navigate: () => {} }))
   expect(html).toContain('aria-label="Score your reel"')

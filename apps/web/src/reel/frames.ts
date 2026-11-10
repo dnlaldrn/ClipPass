@@ -19,11 +19,12 @@ export const SLOTS: AssetType[] = ['exclusive', 'music', 'broll', 'sfx']
 
 const STATE: Partial<Record<Decision['action'], FrameState>> = { paid: 'paid', refused: 'refused', skip: 'skip', failed: 'failed' }
 
-/** Each slot logs exactly one decision with an asset type, in plan order; unreached slots stay unexposed. */
+/** One frame per lane: its purchase, else its last decision (a skipped overcharge gives way to the next pick). Unreached lanes stay unexposed. */
 export function reelFrames(trace: Decision[], licenses: License[]): FrameSpec[] {
   const decided = trace.filter((d) => d.assetType && STATE[d.action])
   return SLOTS.map((type, i): FrameSpec => {
-    const d = decided[i]
+    const lane = decided.filter((d) => d.assetType === type)
+    const d = lane.find((d) => d.action === 'paid') ?? lane.at(-1)
     if (!d) return { key: `slot-${i}`, type, state: 'empty', title: '' }
     const state = STATE[d.action]!
     const frame: FrameSpec = { key: d.assetId ?? `slot-${i}`, type: d.assetType!, state, title: d.title ?? '' }

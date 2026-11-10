@@ -27,13 +27,19 @@ export function parseBudget(raw: unknown): bigint | null {
   }
 }
 
+/** Whether the card can pay for a reel right now, and if not, why. */
+export type CardCheck = 'ok' | 'no_funds' | 'agent_off'
+
+const CARD_ERRORS: Record<Exclude<CardCheck, 'ok'>, string> = {
+  no_funds: 'The card is out of funds right now, so no checkout opened. You were not charged.',
+  agent_off: 'The card’s agent is switched off right now, so no checkout opened. You were not charged.',
+}
+
 /** Shared by checkout and the opt-in dev route; a failed read never opens a job. */
-export async function checkCardFunding(canStart?: () => Promise<boolean>): Promise<string | null> {
+export async function checkCardFunding(canStart?: () => Promise<CardCheck>): Promise<string | null> {
   try {
-    if (canStart && !await canStart()) {
-      return 'The card is out of funds right now, so no checkout opened. You were not charged.'
-    }
-    return null
+    const card = canStart ? await canStart() : 'ok'
+    return card === 'ok' ? null : CARD_ERRORS[card]
   } catch (error) {
     console.error('card funding check failed', error)
     return 'Stellar Testnet is not responding, so no checkout opened. You were not charged.'
@@ -47,7 +53,7 @@ export function veloRouter(d: {
   secret: string
   verify?: typeof Velo.webhooks.verify
   onPaid: (jobId: string) => void
-  canStart?: () => Promise<boolean>
+  canStart?: () => Promise<CardCheck>
 }): Router {
   const r = Router()
   const verify = d.verify ?? Velo.webhooks.verify

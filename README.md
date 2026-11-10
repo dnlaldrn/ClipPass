@@ -53,7 +53,7 @@ Every reel also tries a 2 XLM exclusive-rights track. That is above the card's 1
 | 1️⃣ | **A human pays for the project, not the media.** `POST /api/jobs` checks the script (1 to 500 characters), the mood and the budget, then creates a Velo checkout session for the 1 XLM fee. When Velo's signed `payment.succeeded` webhook arrives, the server starts the agent. No human click ever triggers a Noir payment. |
 | 2️⃣ | **The agent plans the reel.** It turns the script and mood into four slots: the exclusive first, then music, one b-roll and one SFX. That keeps a reel to three on-chain payments, since each one waits for Stellar to confirm. Script words are matched to each lane's tags, so "rainy" matches `rain` ([plan.ts](packages/agent/src/plan.ts#L13)). With `AGENT_LLM` set, a local Ollama model reads the script and picks one tag for each b-roll and SFX slot, limited to each lane's tag list. Music always keeps the mood you chose ([llm.ts](packages/agent/src/llm.ts#L12)). The exclusive slot is never sent to the model, so the card refusal always shows. |
 | 3️⃣ | **The agent picks the cheapest match.** For each slot it ranks the unused assets by matching tags, then by price, and writes down why: "picked Wok Sizzle over Market Crowd: same match, 0.02 cheaper". It never licenses the same asset twice in one reel ([pick.ts](packages/agent/src/pick.ts#L6)). |
-| 4️⃣ | **Each asset starts with a 402.** `GET /api/assets/:id` answers `{ quoteId, price, asset, merchant, network, expiresAt }`, where `merchant` is that artist's address. The quote is random, single use and valid for 2 minutes ([merchant.ts](apps/server/src/merchant.ts#L11)). |
+| 4️⃣ | **Each asset starts with a 402.** `GET /api/assets/:id` answers `{ quoteId, price, asset, merchant, network, expiresAt }`, where `merchant` is that artist's address. The quote is random, single use and valid for 2 minutes ([merchant.ts](apps/server/src/merchant.ts#L14)). |
 | 5️⃣ | **The agent decides.** It skips anything over the remaining budget, or quoted above the catalog's listed price ([decide.ts](packages/agent/src/decide.ts#L5)). Otherwise it asks Noir `checkPayment`. If the card would refuse (`over_limit`, `expired`, `insufficient_escrow`, ...), it logs the reason and does not pay. |
 | 6️⃣ | **The agent pays the artist with its own key.** It calls `authorizePayment` to the artist's address with `keypairSigner(AGENT_SECRET)` and retries the request with `X-Payment: <tx hash>` and `X-Quote-Id` ([run.ts](packages/agent/src/run.ts#L61)). |
 | 7️⃣ | **The library verifies through Noir.** The server watches `payment.authorized` events for our device. It accepts a proof only if the payment went to the artist named on the quote, the device matches, the amount is at least the quoted price, the event came from the payment_escrow contract, and both the tx hash and the quote are unused and unexpired ([verifier.ts](apps/server/src/verifier.ts#L32)). Then it returns the license. |
@@ -93,7 +93,7 @@ There's a sequence diagram of one licensed asset in [docs/architecture.md](docs/
 ## 🔐 Noir integration
 
 - **SDK:** `@noirx402/agent-sdk` 0.3.0, constructed as `new NoirAgentClient()` with no overrides.
-- **Contracts:** the deployed 2026-10-24 Testnet contracts, which are the SDK's built-in defaults. The server and every script assert this at startup ([contracts.ts](packages/shared/src/contracts.ts#L10), [index.ts](apps/server/src/index.ts#L31)).
+- **Contracts:** the deployed 2026-10-24 Testnet contracts, which are the SDK's built-in defaults. The server and every script assert this at startup ([contracts.ts](packages/shared/src/contracts.ts#L10), [index.ts](apps/server/src/index.ts#L32)).
 
 | Contract | Address |
 |---|---|
@@ -109,7 +109,7 @@ There's a sequence diagram of one licensed asset in [docs/architecture.md](docs/
 | `checkPayment` | [packages/agent/src/run.ts:55](packages/agent/src/run.ts#L55) |
 | `authorizePayment` (payee = the quote's artist) | [packages/agent/src/run.ts:61](packages/agent/src/run.ts#L61) |
 | `claim` (one per artist, signed by that artist) | [apps/server/src/claim.ts:18](apps/server/src/claim.ts#L18), used by [scripts/claim.ts:13](scripts/claim.ts#L13) and `scripts/demo.ts` |
-| `getEscrowToken` (startup asset check) | [apps/server/src/index.ts:32](apps/server/src/index.ts#L32) |
+| `getEscrowToken` (startup asset check) | [apps/server/src/index.ts:33](apps/server/src/index.ts#L33) |
 | `getPendingBalance`, `getEscrowBalance` | [apps/server/src/claim.ts:56](apps/server/src/claim.ts#L56) |
 | `watch` (`payment.authorized`, filtered by `deviceHash`) | [apps/server/src/noirWatch.ts:19](apps/server/src/noirWatch.ts#L19) |
 
@@ -124,9 +124,9 @@ We use `watch`, so `startWebhookRelay` and `verifyWebhookSignature` aren't neede
 
 - **SDK:** `@carts1024/velo-sdk` pinned to exactly `0.1.0-alpha.4`, server side only.
 - **What Velo does:** it takes the human's 1 XLM reel project fee and tells the server when it is paid. It never touches the agent's license payments.
-- **Checkout:** `velo.checkout.sessions.create` for the 1 XLM reel project fee, with an idempotency key per reel ([velo.ts:72](apps/server/src/velo.ts#L72)).
-- **Status:** `velo.paymentIntents.retrieve`, used as a fallback when the webhook is late ([velo.ts:101](apps/server/src/velo.ts#L101)).
-- **Webhooks:** `Velo.webhooks.verify` on the raw body. Bad signatures get a 400, and duplicates are dropped by `x-velo-delivery` and by event id ([velo.ts:114](apps/server/src/velo.ts#L114)). The client is constructed in [index.ts:36](apps/server/src/index.ts#L36).
+- **Checkout:** `velo.checkout.sessions.create` for the 1 XLM reel project fee, with an idempotency key per reel ([velo.ts:78](apps/server/src/velo.ts#L78)).
+- **Status:** `velo.paymentIntents.retrieve`, used as a fallback when the webhook is late ([velo.ts:107](apps/server/src/velo.ts#L107)).
+- **Webhooks:** `Velo.webhooks.verify` on the raw body. Bad signatures get a 400, and duplicates are dropped by `x-velo-delivery` and by event id ([velo.ts:120](apps/server/src/velo.ts#L120)). The client is constructed in [index.ts:37](apps/server/src/index.ts#L37).
 
 ---
 

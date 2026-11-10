@@ -3,11 +3,11 @@ import { VeloAuthError, VeloWebhookSignatureVerificationError } from '@carts1024
 import { DEMO_SCRIPT } from '@clippass/shared'
 import { createApp } from './app'
 import { JobStore } from './jobs'
-import { veloRouter, type VeloLike } from './velo'
+import { veloRouter, type CardCheck, type VeloLike } from './velo'
 
 const WEB = 'https://web.example'
 
-function setup(status = 'pending', canStart?: () => Promise<boolean>) {
+function setup(status = 'pending', canStart?: () => Promise<CardCheck>) {
   const jobs = new JobStore()
   const creates: { p: any; o: any }[] = []
   let n = 0
@@ -57,12 +57,20 @@ test('POST /api/jobs creates a session', async () => {
 })
 
 test('low escrow returns 503 without opening checkout', async () => {
-  const canStart = vi.fn(async () => false)
+  const canStart = vi.fn(async (): Promise<CardCheck> => 'no_funds')
   const { app, creates } = setup('pending', canStart)
   const res = await newJob(app)
   expect(res.status).toBe(503)
   expect(res.body).toEqual({ error: 'The card is out of funds right now, so no checkout opened. You were not charged.' })
   expect(canStart).toHaveBeenCalledTimes(1)
+  expect(creates).toEqual([])
+})
+
+test('a revoked agent returns its own 503 without opening checkout', async () => {
+  const { app, creates } = setup('pending', async () => 'agent_off')
+  const res = await newJob(app)
+  expect(res.status).toBe(503)
+  expect(res.body).toEqual({ error: 'The card’s agent is switched off right now, so no checkout opened. You were not charged.' })
   expect(creates).toEqual([])
 })
 
@@ -78,7 +86,7 @@ test('escrow read failure returns 503 without opening checkout', async () => {
 })
 
 test('escrow check runs after validation and allows funded checkout', async () => {
-  const canStart = vi.fn(async () => true)
+  const canStart = vi.fn(async (): Promise<CardCheck> => 'ok')
   const { app, creates } = setup('pending', canStart)
   expect((await request(app).post('/api/jobs').send({ script: '', mood: 'chill', budget: '2.5' })).status).toBe(400)
   expect(canStart).not.toHaveBeenCalled()

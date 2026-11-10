@@ -68,8 +68,9 @@ test('runJob marks done and stores trace', async () => {
   s.close()
   const job = s.jobs.get('j1')!
   expect(job.status).toBe('done')
-  expect(job.licenses.map((l) => l.assetId)).toEqual(['m-lofi', 'b-market', 's-sizzle'])
+  expect(job.licenses.map((l) => l.assetId)).toEqual(['m-lofi', 'b-food', 's-sizzle'])
   expect(job.trace.find((d) => d.assetId === 'x-crown')!.action).toBe('refused')
+  expect(job.trace.find((d) => d.assetId === 'b-market')).toMatchObject({ action: 'skip', reason: 'quote 0.18 above listed 0.12 XLM' }) // the merchant's overcharge
   expect(job.summary).toMatch(/^Licensed 3 assets from 3 artists/)
 })
 
@@ -85,7 +86,7 @@ test('licenses show up as they are paid and survive a crash mid-reel', async () 
   s.close()
   const job = s.jobs.get('j1')!
   expect(job.status).toBe('failed')
-  expect(job.licenses.map((l) => l.assetId)).toEqual(['m-lofi', 'b-market']) // the two paid before the crash
+  expect(job.licenses.map((l) => l.assetId)).toEqual(['m-lofi', 'b-food']) // the two paid before the crash
 })
 
 test('runJob marks failed on crash', async () => {

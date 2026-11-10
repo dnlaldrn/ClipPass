@@ -8,6 +8,7 @@ import { matchTags, txLink } from './format'
 import { PencilMark } from './PencilMark'
 import { Edge } from './Edge'
 import { Icon } from './Icon'
+import { OwnerControls, ownerLink } from './OwnerControls'
 import { ChainStrip } from './ChainStrip'
 import { Pipeline } from './Pipeline'
 import { MusicHero } from './MusicHero'
@@ -113,6 +114,7 @@ export function StartJob({ navigate }: { navigate: (url: string) => void }) {
           <button type="button" className="dev-reel" onClick={startTestReel} disabled={busy}>Run Testnet reel without Velo</button>
         </details>}
       </form>
+      {ownerLink() && <OwnerControls />}
     </section>
     <MusicHero />
     <section className="recorded-reel" aria-labelledby="recorded-title">

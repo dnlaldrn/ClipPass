@@ -21,3 +21,13 @@ test('one frame per slot, in plan order, padded with unexposed frames', () => {
   ])
   expect(frames.slice(3).map((f) => [f.type, f.state])).toEqual([['sfx', 'empty']])
 })
+
+test('a lane shows its purchase after an earlier skip in the same lane', () => {
+  const trace = [
+    d({ action: 'skip', assetId: 'b-market', assetType: 'broll', title: 'Night Market Lights', price: '1800000', reason: 'quote 0.18 above listed 0.12 XLM' }),
+    d({ action: 'paid', assetId: 'b-food', assetType: 'broll', title: 'Street Food Close-ups', price: '1500000', reason: 'picked …', hash: 'tx2' }),
+  ]
+  const frames = reelFrames(trace, [{ assetId: 'b-food', artist: 'Kestrel Studio' }] as License[])
+  expect(frames.map((f) => f.state)).toEqual(['empty', 'empty', 'paid', 'empty'])
+  expect(frames[2]).toEqual({ key: 'b-food', type: 'broll', state: 'paid', title: 'Street Food Close-ups', artist: 'Kestrel Studio', price: '1500000', hash: 'tx2' })
+})

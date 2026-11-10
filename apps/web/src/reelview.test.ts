@@ -33,6 +33,11 @@ test('the payout button appears only with payout props', () => {
   expect(view(SAMPLE_JOB, { payout, balances: null })).toContain('Pay out artists')
 })
 
+test('the owner box renders in the sidebar only when the page passes one in', () => {
+  expect(view(SAMPLE_JOB, { owner: createElement('p', null, 'OWNER BOX') })).toMatch(/<aside[^>]*>.*OWNER BOX.*<\/aside>/s)
+  expect(view(SAMPLE_JOB)).not.toContain('OWNER BOX')
+})
+
 test('the receipt link waits for a license', () => {
   expect(view(SAMPLE_JOB)).toContain('href="/r"')
   expect(view(unpaid(null))).not.toContain('href="/r"')
@@ -46,6 +51,17 @@ test('a dead checkout says so and links to a new reel', () => {
     expect(html).not.toContain('The agent starts once Velo')
   }
   expect(view(unpaid('pending'))).toContain('The agent starts once Velo')
+})
+
+test('an overcharge the agent caught and an owner revoke each get a proof line', () => {
+  const at = SAMPLE_JOB.trace[0].at
+  const html = view({ ...SAMPLE_JOB, trace: [...SAMPLE_JOB.trace,
+    { at, action: 'skip', assetId: 'b-market', assetType: 'broll', title: 'Night Market Lights', price: '1800000', reason: 'quote 0.18 above listed 0.12 XLM' },
+    { at, action: 'refused', assetId: 's-sizzle', assetType: 'sfx', title: 'Wok Sizzle', price: '500000', reason: 'no_agent' },
+  ] })
+  expect(html).toContain('<strong>Caught by the agent.</strong> Night Market Lights: quote 0.18 above listed 0.12 XLM. The agent passed on it.')
+  expect(html).toContain('<strong>Stopped by the owner.</strong> The card’s owner revoked the agent, so Noir refused its next payment.')
+  expect(view(SAMPLE_JOB)).not.toMatch(/Caught by the agent|Stopped by the owner/)
 })
 
 test('a paid reel in the queue says it is waiting', () => {
