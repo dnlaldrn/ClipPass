@@ -8,7 +8,7 @@ import { Nav } from './Nav'
 import { NotFound } from './Notices'
 import { JobReceipt, Receipt } from './ReceiptPage'
 import { SamplePage } from './SamplePage'
-import { Activity, Artists, Library } from './pages'
+import { Activity, Artists, Library, Studio, Verify } from './pages'
 import { appUrl, isPlainClick, matchRoute, type Route } from './routes'
 import { SAMPLE_JOB } from './sample'
 import { Icon } from './Icon'
@@ -21,6 +21,8 @@ function Page({ route, navigate }: { route: Route; navigate: (url: string) => vo
     case 'library': return <Library />
     case 'artists': return <Artists />
     case 'activity': return <Activity />
+    case 'studio': return <Studio key={route.id} id={route.id} />
+    case 'verify': return <Verify />
     case 'sample': return <SamplePage />
     case 'sampleReceipt': return <Receipt job={SAMPLE_JOB} backHref="/sample" />
     case 'notFound': return <NotFound />

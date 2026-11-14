@@ -2,7 +2,8 @@ import { appUrl, isPlainClick, matchRoute, navActive } from './routes'
 
 test('every page has a route and unknown paths reach the 404', () => {
   expect(matchRoute('/')).toEqual({ name: 'start' })
-  for (const name of ['library', 'artists', 'activity', 'sample']) expect(matchRoute('/' + name)).toEqual({ name })
+  for (const name of ['library', 'artists', 'activity', 'verify', 'sample']) expect(matchRoute('/' + name)).toEqual({ name })
+  expect(matchRoute('/artists/fern')).toEqual({ name: 'studio', id: 'fern' })
   expect(matchRoute('/sample/receipt')).toEqual({ name: 'sampleReceipt' })
   expect(matchRoute('/library/')).toEqual({ name: 'library' })
   for (const path of ['/nope', '/jobs', '/jobs/', '/jobs/a/b', '/jobs/a/receipt/x', '/sample/x', '/constructor']) expect(matchRoute(path)).toEqual({ name: 'notFound' })
@@ -36,4 +37,5 @@ test('external, new-tab and download links stay with the browser', () => {
   expect(appUrl(link({ target: '_blank' }), origin)).toBeNull()
   expect(appUrl(link({ download: 'a.json' }), origin)).toBeNull()
   expect(appUrl(link({ href: 'https://stellar.expert/x' }), origin)).toBeNull()
+  expect(appUrl(link({ href: origin + '/api/licenses/abc/download' }), origin)).toBeNull()
 })

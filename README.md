@@ -93,7 +93,7 @@ There's a sequence diagram of one licensed asset in [docs/architecture.md](docs/
 ## 🔐 Noir integration
 
 - **SDK:** `@noirx402/agent-sdk` 0.3.0, constructed as `new NoirAgentClient()` with no overrides.
-- **Contracts:** the deployed 2026-10-24 Testnet contracts, which are the SDK's built-in defaults. The server and every script assert this at startup ([contracts.ts](packages/shared/src/contracts.ts#L10), [index.ts](apps/server/src/index.ts#L32)).
+- **Contracts:** the deployed 2026-10-24 Testnet contracts, which are the SDK's built-in defaults. The server and every script assert this at startup ([contracts.ts](packages/shared/src/contracts.ts#L10), [index.ts](apps/server/src/index.ts#L33)).
 
 | Contract | Address |
 |---|---|
@@ -109,7 +109,7 @@ There's a sequence diagram of one licensed asset in [docs/architecture.md](docs/
 | `checkPayment` | [packages/agent/src/run.ts:55](packages/agent/src/run.ts#L55) |
 | `authorizePayment` (payee = the quote's artist) | [packages/agent/src/run.ts:61](packages/agent/src/run.ts#L61) |
 | `claim` (one per artist, signed by that artist) | [apps/server/src/claim.ts:18](apps/server/src/claim.ts#L18), used by [scripts/claim.ts:13](scripts/claim.ts#L13) and `scripts/demo.ts` |
-| `getEscrowToken` (startup asset check) | [apps/server/src/index.ts:33](apps/server/src/index.ts#L33) |
+| `getEscrowToken` (startup asset check) | [apps/server/src/index.ts:34](apps/server/src/index.ts#L34) |
 | `getPendingBalance`, `getEscrowBalance` | [apps/server/src/claim.ts:56](apps/server/src/claim.ts#L56) |
 | `watch` (`payment.authorized`, filtered by `deviceHash`) | [apps/server/src/noirWatch.ts:19](apps/server/src/noirWatch.ts#L19) |
 
@@ -126,7 +126,7 @@ We use `watch`, so `startWebhookRelay` and `verifyWebhookSignature` aren't neede
 - **What Velo does:** it takes the human's 1 XLM reel project fee and tells the server when it is paid. It never touches the agent's license payments.
 - **Checkout:** `velo.checkout.sessions.create` for the 1 XLM reel project fee, with an idempotency key per reel ([velo.ts:78](apps/server/src/velo.ts#L78)).
 - **Status:** `velo.paymentIntents.retrieve`, used as a fallback when the webhook is late ([velo.ts:107](apps/server/src/velo.ts#L107)).
-- **Webhooks:** `Velo.webhooks.verify` on the raw body. Bad signatures get a 400, and duplicates are dropped by `x-velo-delivery` and by event id ([velo.ts:120](apps/server/src/velo.ts#L120)). The client is constructed in [index.ts:37](apps/server/src/index.ts#L37).
+- **Webhooks:** `Velo.webhooks.verify` on the raw body. Bad signatures get a 400, and duplicates are dropped by `x-velo-delivery` and by event id ([velo.ts:120](apps/server/src/velo.ts#L120)). The client is constructed in [index.ts:38](apps/server/src/index.ts#L38).
 
 ---
 

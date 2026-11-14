@@ -33,10 +33,10 @@ export function merchantRouter(d: { quotes: QuoteStore; verifier: Verifier; paye
       result = d.verifier.verify(proof, quoteId, asset.id)
     }
     if (!result.ok) return res.status(402).json({ reason: result.reason })
-    // Media is mocked by design; the license and its tx are the real part.
+    // The file is demo media ClipPass rendered itself (scripts/render-media.ts); verify.ts serves it for a paid hash.
     res.json({
       assetId: asset.id, title: asset.title, artist: ARTISTS[asset.artist].name, licenseId: proof,
-      download: `https://clippass.example/download/${asset.id}?tx=${proof}`, terms: 'single use in one reel',
+      download: `/api/licenses/${proof}/download`, terms: 'single use in one reel',
     })
   })
   return r

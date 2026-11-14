@@ -9,9 +9,9 @@ Ranked by what they add on stage. Effort is a rough estimate for one developer.
 | 1 | Agent catches an overcharge | A library quotes above its listed price. The agent refuses on its own and buys the next-best asset. | ~½ day | Built Nov 10 |
 | 2 | Owner kill switch | Mid-reel, the owner revokes the agent. The next payment is refused by the Noir contract. | ~1 day | Built Nov 10 |
 | 3 | Hosted model plans the reel | A real model reads the script on the live site and writes the reasons. | ~½ day | Idea |
-| 4 | Artist's phone lights up | A judge scans a QR code to open a studio page that chimes when that studio is paid. | ~½ day | Idea |
-| 5 | Play the reel | A short preview built from the three licensed assets at the end. | ~1 day | Idea |
-| 6 | Verify a license | Paste a transaction hash and see which asset it licensed and which artist was paid. | ~1 day | Idea |
+| 4 | Artist's phone lights up | A judge scans a QR code to open a studio page that chimes when that studio is paid. | ~½ day | Built Nov 14 |
+| 5 | Play the reel | A short preview built from the three licensed assets at the end. | ~1 day | Built Nov 14 |
+| 6 | Verify a license | Paste a transaction hash and see which asset it licensed and which artist was paid. | ~1 day | Built Nov 14 |
 
 Ideas 1 and 2 together tell one story, three layers of control: the agent's own judgment, the card's hard cap and the owner's kill switch.
 
@@ -67,13 +67,35 @@ Ideas 1 and 2 together tell one story, three layers of control: the agent's own 
 
 - A studio page that polls that studio's pending earnings and plays a sound when they rise. Opened from a QR code on a slide, so a judge holds the artist's side of the story.
 
+**Built on Nov 14:**
+
+- `/artists/<id>` (`lowtide`, `lantern`, `kestrel`, `fern`), linked from each row on the Artists page (`apps/web/src/pages/Studio.tsx`). It shows the studio's pending earnings and its payments, and polls every 3 seconds.
+- A payment to the studio's account that the page hasn't seen before plays the "paid" cue, vibrates the phone where supported, flashes the screen and shows "+0.12 XLM for Night Market Lights" for 4 seconds. The first load never chimes.
+- "Listen for payments" unlocks sound and asks the phone to keep its screen on, because a locked phone stops polling.
+- Not done: the QR codes. Make one per studio URL, such as `https://clippass.vercel.app/artists/kestrel`. With the demo script, Kestrel Studio is paid for Street Food Close-ups after the agent passes on the overcharged Night Market Lights, so its phone lights up.
+
 ## 5. Play the reel
 
 - At the end of a reel, a short preview built from the three licensed assets, using the site's existing synthesized sound. The media stays mocked, and the page says so.
 
+**Built on Nov 14:**
+
+- "Play reel" sits beside the reel's headline once it is done, on the job page and on the sample reel (`apps/web/src/ReelPreview.tsx`). It opens a 9-second, 9:16 clip in a dialog.
+- The picture comes from the licensed b-roll (rain, night lights, steam or a sunset, by asset id in `apps/web/src/reel/preview.ts`). The script runs as captions, and each licensed asset gets a lower third with its artist and price. Credits close the clip with the total paid.
+- The sound is synthesized: a bed for the reel's mood, and the licensed effect (rain, whoosh, sizzle or crowd) when its lower third appears (`sound.score` in `apps/web/src/sound.ts`).
+- The dialog lists every asset in the DOM and says the media is mocked. Under reduced motion the clip still steps through its cards, without movement.
+
 ## 6. Verify a license
 
 - Paste a transaction hash. The page reads the transaction from Testnet and matches the payee and amount to the catalog, then shows which asset it licensed and who was paid. This answers the music-claim problem from the pitch.
+
+**Built on Nov 14:**
+
+- `/verify` (in the nav), with `?tx=<hash>` for a shareable link and a button that tries a sample reel payment (`apps/web/src/pages/Verify.tsx`).
+- The server reads the transaction's operations from Horizon (`GET /api/licenses/:hash`, `apps/server/src/verify.ts`). Stellar RPC keeps only about 7 days, so the Nov 7 sample payments would no longer verify through it.
+- A license payment is a successful call to the Noir escrow's `authorize` from this card, in XLM. The payee names the artist, and artist plus amount names the asset, the same match the Activity page uses.
+- Anything else gets a plain answer: no such transaction on Testnet, or on Testnet but not a ClipPass license payment.
+- The local `.env` holds a Foley Fern key (GC2B…) other than the README's (GB6V…). So locally, the Nov 7 Wok Sizzle payment verifies as a payment to an account that is not a ClipPass studio. Check which key Render uses before demoing that hash.
 
 ## Not before a pitch
 

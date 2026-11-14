@@ -30,7 +30,7 @@ The agent spends on its own, inside limits it cannot exceed. Each 402 quote name
 ## Capabilities and Constraints
 
 - Stellar Testnet only; no real money moves.
-- Media is mocked by design: a 14-asset catalog from 4 fictional studios (Lowtide Loops, Paper Lantern Films, Kestrel Studio, Foley Fern); preview and download links use the reserved `clippass.example` domain. There are no real audio or video files to play.
+- Media is mocked by design: a 14-asset catalog from 4 fictional studios (Lowtide Loops, Paper Lantern Films, Kestrel Studio, Foley Fern). Each asset has a small demo file that ClipPass rendered itself (`npm run media`: MP3 for music and SFX, MP4 for b-roll), and a paid license downloads it. They stand in for real stock media; catalog preview links still use the reserved `clippass.example` domain.
 - Reels live in server memory; a server restart clears them and the job page must say so.
 - Reels run one at a time (one agent key).
 - Moods: upbeat, chill, dramatic, cinematic.

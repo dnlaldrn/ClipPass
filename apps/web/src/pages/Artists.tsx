@@ -52,10 +52,13 @@ export function Artists() {
               <div><dt>Price range</dt><dd>{cheapest && highest ? `${xlm(cheapest.price)}–${xlm(highest.price)} XLM` : '—'}</dd></div>
               <div><dt>Pending</dt><dd>{studio.pending === null ? '—' : <><CountUp value={studio.pending} /> XLM</>}</dd></div>
             </dl>
-            <button type="button" className="page-action studio-toggle" aria-expanded={open} aria-controls={assetsId}
-              aria-label={`${open ? 'Hide' : 'Show'} assets by ${studio.name}`} onClick={() => toggle(studio.id)}>
-              Assets <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" focusable="false"><path d={open ? 'm5 15 7-7 7 7' : 'm5 9 7 7 7-7'} /></svg>
-            </button>
+            <div className="studio-actions">
+              <a className="page-action" href={`/artists/${studio.id}`} aria-label={`${studio.name} studio page`}>Studio page</a>
+              <button type="button" className="page-action studio-toggle" aria-expanded={open} aria-controls={assetsId}
+                aria-label={`${open ? 'Hide' : 'Show'} assets by ${studio.name}`} onClick={() => toggle(studio.id)}>
+                Assets <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" focusable="false"><path d={open ? 'm5 15 7-7 7 7' : 'm5 9 7 7 7-7'} /></svg>
+              </button>
+            </div>
           </div>
           <div id={assetsId} hidden={!open} className="studio-assets">
             {studio.assets.length === 0 ? <p className="directory-state">No assets yet.</p>

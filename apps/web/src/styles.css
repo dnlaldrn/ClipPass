@@ -681,6 +681,23 @@ footer .edge { white-space: normal; }
 .button-quiet { color: var(--acetate-deep); background: none; border: 2px solid var(--acetate-deep); }
 .button-quiet:hover { color: var(--on-acetate); background: var(--acetate-deep); }
 .print-hash { display: none; }
+
+.asset-download { display: block; width: fit-content; margin-top: 4px; font-size: .8125rem; font-weight: 700; }
+@media print { .asset-download { display: none; } }
+
+/* Reel preview: a 9:16 clip in a modal; every fact it shows also sits beside it in the DOM. */
+.play-reel { gap: 8px; min-height: 44px; padding: 0 18px; font-size: .9375rem; }
+.reel-preview { padding: 0; border: 2px solid var(--frame); color: var(--frame); background: var(--lightbox); max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overflow: auto; }
+.reel-preview[open] { display: flex; flex-wrap: wrap; }
+.reel-preview::backdrop { background: rgba(13, 9, 7, .84); }
+.reel-preview canvas { display: block; width: min(360px, calc(100vw - 36px), calc((100dvh - 36px) * 9 / 16)); aspect-ratio: 9 / 16; background: #0d0907; }
+.reel-preview-side { flex: 1 1 240px; max-width: 340px; display: grid; align-content: start; gap: 16px; padding: 24px; }
+.reel-preview-side h2 { margin: 0; font-size: 1.3125rem; font-weight: 800; letter-spacing: -.01em; }
+.reel-preview-side ol { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--frame); }
+.reel-preview-side li { display: grid; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: .9375rem; }
+.reel-preview-side li .edge { font-size: .8125rem; color: var(--acetate-deep); }
+.reel-preview-side li > span:last-child { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.reel-preview-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 @media (max-width: 640px) {
   .top { align-items: stretch; }
   .site-nav { margin-right: 0; gap: 0 16px; }

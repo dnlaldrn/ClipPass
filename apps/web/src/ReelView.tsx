@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { AssetType, DecisionAction, JobView } from '@clippass/shared'
-import type { Balances, Payout } from './api'
+import { downloadUrl, type Balances, type Payout } from './api'
 import { Lanes } from './Lanes'
 import { laneStates, txLink, xlm } from './format'
 import { LANES } from './mirror'
@@ -16,6 +16,7 @@ import { Hash } from './Hash'
 import { Icon } from './Icon'
 import { checkoutEnded } from './jobState'
 import { totalSpent } from './receipt'
+import { ReelPreview } from './ReelPreview'
 
 const STATUS_TEXT: Record<JobView['status'], string> = {
   awaiting_payment: 'Waiting for Velo to confirm the project fee', paid: 'Waiting for the agent. Another reel may be finishing first.',
@@ -26,7 +27,7 @@ const LANE_LABEL = Object.fromEntries(LANES.map(l => [l.type, l.label])) as Reco
 
 export type PayoutProps = { payouts: Payout[] | null; claiming: boolean; error: string | null; onClaim: () => void }
 
-/** The reel as data: no fetching and no sound, so the recorded sample can use it too. */
+/** The reel as data: no fetching, and sound only from the preview's Play button, so the recorded sample can use it too. */
 export function ReelView({ job, balances, payout, owner, finished = false, receiptHref, mode = 'live' }: {
   job: JobView
   /** null while loading; left out when the view has no live chain state to show. */
@@ -55,7 +56,7 @@ export function ReelView({ job, balances, payout, owner, finished = false, recei
   return <div className="job">
     <Reel frames={reelFrames(job.trace, job.licenses)} mode={mode} label="The reel: one frame per asset the agent planned, filled as each license is paid" />
     <header className="job-head">
-      <div className="headline-row"><h1>{job.licenses.length ? <>This reel uses <CountUp value={String(job.licenses.length)} count /> assets from <CountUp value={String(artists)} count /> artists</> : 'Reel project'}</h1>{finished && <span className="licensed-stamp"><Edge>LICENSED</Edge></span>}</div>
+      <div className="headline-row"><h1>{job.licenses.length ? <>This reel uses <CountUp value={String(job.licenses.length)} count /> assets from <CountUp value={String(artists)} count /> artists</> : 'Reel project'}</h1>{finished && <span className="licensed-stamp"><Edge>LICENSED</Edge></span>}{job.status === 'done' && job.licenses.length > 0 && <ReelPreview job={job} />}</div>
       <p className="script">“{job.script}” · mood {job.mood}</p>
       {ended && <div className="job-alert"><p className="error"><Icon name="failed" /> Checkout {job.veloStatus}. The agent never started.</p><a className="button" href="/">Start a new reel</a></div>}
       <dl className="facts">
@@ -82,7 +83,7 @@ export function ReelView({ job, balances, payout, owner, finished = false, recei
         <h2>License sheet</h2>
         {job.licenses.length ? <>
           <table className="licenses"><thead><tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Artist</th><th scope="col">Price</th><th scope="col">Proof</th></tr></thead><tbody>{job.licenses.map(l => <tr key={l.hash} className="license-row">
-            <td className="asset">{l.title}</td><td className="lane"><Edge>{LANE_LABEL[l.assetType]}</Edge></td>
+            <td className="asset">{l.title}<a className="asset-download" href={downloadUrl(l.hash)} download aria-label={`Download ${l.title}`}>Download</a></td><td className="lane"><Edge>{LANE_LABEL[l.assetType]}</Edge></td>
             <td className="artist"><span className="artist-identity"><Identicon address={l.artistAddress} /><Address address={l.artistAddress} name={l.artist} /></span></td>
             <td className="amt">{xlm(l.price)} XLM</td><td className="proof"><Hash hash={l.hash} /></td>
           </tr>)}</tbody></table>

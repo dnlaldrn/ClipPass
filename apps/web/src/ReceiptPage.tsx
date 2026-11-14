@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AssetType, JobView } from '@clippass/shared'
-import { ApiError, getJob } from './api'
+import { ApiError, downloadUrl, getJob } from './api'
 import { Address } from './Address'
 import { Edge } from './Edge'
 import { Hash } from './Hash'
@@ -39,7 +39,7 @@ export function Receipt({ job, backHref }: { job: JobView; backHref: string }) {
     {job.licenses.length ? <table className="licenses receipt-table">
       <thead><tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Artist</th><th scope="col">Terms</th><th scope="col">Price</th><th scope="col">Proof</th></tr></thead>
       <tbody>{job.licenses.map(l => <tr key={l.hash}>
-        <td className="asset">{l.title}</td><td className="lane"><Edge>{LANE_LABEL[l.assetType]}</Edge></td>
+        <td className="asset">{l.title}<a className="asset-download" href={downloadUrl(l.hash)} download aria-label={`Download ${l.title}`}>Download</a></td><td className="lane"><Edge>{LANE_LABEL[l.assetType]}</Edge></td>
         <td className="artist"><span className="artist-identity"><Identicon address={l.artistAddress} /><Address address={l.artistAddress} name={l.artist} /></span></td>
         <td className="terms">{l.terms}</td><td className="amt">{xlm(l.price)} XLM</td>
         <td className="proof"><Hash hash={l.hash} /><span className="print-hash">{l.hash}</span></td>

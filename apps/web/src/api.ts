@@ -1,4 +1,4 @@
-import type { Activity, Catalog, JobView } from '@clippass/shared'
+import type { Activity, Catalog, JobView, LicenseCheck } from '@clippass/shared'
 
 const API = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '' : 'http://localhost:8787')
 
@@ -29,6 +29,9 @@ export const getJob = (id: string) => call<JobView>(`/api/jobs/${id}`)
 export const getBalances = () => call<Balances>('/api/balances')
 export const getCatalog = () => call<Catalog>('/api/catalog')
 export const getActivity = () => call<Activity>('/api/activity')
+export const getLicense = (hash: string) => call<LicenseCheck>(`/api/licenses/${encodeURIComponent(hash)}`)
+/** The licensed asset's file; the server sends it only for a transaction that paid for that asset. */
+export const downloadUrl = (hash: string) => `${API}/api/licenses/${hash}/download`
 export const claim = () => call<{ claims: Payout[] }>('/api/claim', { method: 'POST' })
 
 export type OwnerAction = 'revoke' | 'restore'

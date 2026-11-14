@@ -26,23 +26,23 @@ function audio(): AudioContext | undefined {
     return context
   } catch { return }
 }
-function noise(c: AudioContext, at: number, duration: number, level: number, frequency: number, type: BiquadFilterType = 'lowpass') {
+function noise(c: AudioContext, at: number, duration: number, level: number, frequency: number, type: BiquadFilterType = 'lowpass', out: AudioNode = master!) {
   const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain()
   const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * duration), c.sampleRate)
   const data = buffer.getChannelData(0)
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
   source.buffer = buffer; filter.type = type; filter.frequency.value = frequency
   gain.gain.setValueAtTime(level, at); gain.gain.exponentialRampToValueAtTime(0.0001, at + duration)
-  source.connect(filter); filter.connect(gain); gain.connect(master!)
+  source.connect(filter); filter.connect(gain); gain.connect(out)
   source.start(at); source.stop(at + duration)
   source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect() }
 }
-function tone(c: AudioContext, at: number, frequency: number, duration: number, level: number) {
+function tone(c: AudioContext, at: number, frequency: number, duration: number, level: number, out: AudioNode = master!) {
   const source = c.createOscillator(), gain = c.createGain()
   source.type = 'sine'; source.frequency.value = frequency
   gain.gain.setValueAtTime(0.0001, at); gain.gain.exponentialRampToValueAtTime(level, at + 0.012)
   gain.gain.exponentialRampToValueAtTime(0.0001, at + duration)
-  source.connect(gain); gain.connect(master!); source.start(at); source.stop(at + duration)
+  source.connect(gain); gain.connect(out); source.start(at); source.stop(at + duration)
   source.onended = () => { source.disconnect(); gain.disconnect() }
 }
 function advance(c: AudioContext, at: number) {
@@ -62,6 +62,35 @@ function play(name: Cue) {
     if (name === 'done') [262, 330, 440].forEach((hz, i) => tone(c, at + i * 0.14, hz, 0.32, 0.13))
     if (name === 'payout') [1000, 1300, 1600, 1900].forEach((hz, i) => noise(c, at + i * 0.065, 0.03, 0.12, hz))
   } catch { /* Every public audio call is a silent no-op when unsupported. */ }
+}
+/** A synthesized bed per mood (eighth-note arpeggio over two chords); the catalog's media is mocked. */
+const BEDS: Record<string, { bpm: number; notes: number[] }> = {
+  chill: { bpm: 80, notes: [220, 262, 330, 392, 175, 220, 262, 330] },
+  upbeat: { bpm: 124, notes: [262, 330, 392, 523, 294, 370, 440, 587] },
+  dramatic: { bpm: 72, notes: [110, 131, 165, 131, 98, 117, 147, 117] },
+  cinematic: { bpm: 64, notes: [196, 294, 392, 494, 165, 247, 330, 392] },
+}
+/** One sound per licensed SFX asset id (packages/shared catalog). */
+const EFFECTS: Record<string, (c: AudioContext, at: number, out: AudioNode) => void> = {
+  's-rain': (c, at, out) => noise(c, at, 2.4, 0.14, 1100, 'lowpass', out),
+  's-whoosh': (c, at, out) => noise(c, at, 0.7, 0.22, 900, 'bandpass', out),
+  's-sizzle': (c, at, out) => noise(c, at, 2, 0.12, 4500, 'highpass', out),
+  's-crowd': (c, at, out) => noise(c, at, 2.4, 0.16, 500, 'bandpass', out),
+}
+/** The reel preview's soundtrack: the mood's bed for `seconds`, the licensed effect at `effectAt`. Returns stop. */
+function score(mood: string, effect: string | undefined, effectAt: number, seconds: number): () => void {
+  try {
+    const c = audio(); if (!c) return () => {}
+    const bus = c.createGain(); bus.connect(master!)
+    const start = () => {
+      const at = c.currentTime + 0.05, { bpm, notes } = BEDS[mood] ?? BEDS.chill, step = 30 / bpm
+      for (let i = 0; i * step < seconds - 0.4; i++) tone(c, at + i * step, notes[i % notes.length], step * 2.2, i % 4 ? 0.05 : 0.08, bus)
+      if (effect) EFFECTS[effect]?.(c, at + effectAt, bus)
+      bus.gain.setValueAtTime(1, at + seconds - 0.8); bus.gain.linearRampToValueAtTime(0.0001, at + seconds)
+    }
+    if (c.state === 'running') start(); else void c.resume().then(start).catch(() => {})
+    return () => { try { bus.gain.cancelScheduledValues(c.currentTime); bus.gain.setValueAtTime(0, c.currentTime); bus.disconnect() } catch {} }
+  } catch { return () => {} }
 }
 function stopHum() {
   wantsHum = false
@@ -100,7 +129,7 @@ function unlock() {
   notify()
 }
 export const sound = {
-  play, enabled, setEnabled, unlock, startHum, stopHum,
+  play, score, enabled, setEnabled, unlock, startHum, stopHum,
   isUnlocked: () => unlocked && (!context || context.state === 'running'),
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } },
 }

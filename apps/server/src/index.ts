@@ -19,6 +19,7 @@ import { loadArtists, payees } from './artists'
 import { catalogRouter } from './catalog'
 import { ActivityLog, activityRouter } from './activity'
 import { ownerRouter } from './owner'
+import { verifyRouter } from './verify'
 
 const rootEnv = fileURLToPath(new URL('../../../.env', import.meta.url))
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv) // local dev only; Render sets real env vars
@@ -61,6 +62,7 @@ const routers = [
   claimRouter({ noir, artists, deviceHash: env.DEVICE_HASH, exposeInvalidate: (clear) => { clearBalances = clear } }),
   catalogRouter({ payees: artistPayees }),
   activityRouter({ activity }),
+  verifyRouter({ deviceHash: env.DEVICE_HASH, payees: artistPayees }),
   ownerRouter({ noir, deviceHash: env.DEVICE_HASH, agent: agent.publicKey, networkPassphrase: noir.config.networkPassphrase }),
 ]
 if (devRoutesEnabled(process.env)) {

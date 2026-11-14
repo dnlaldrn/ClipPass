@@ -16,7 +16,8 @@
     "setup": "tsx scripts/setup.ts",
     "claim": "tsx scripts/claim.ts",
     "revoke": "tsx scripts/revoke.ts",
-    "demo": "tsx scripts/demo.ts"
+    "demo": "tsx scripts/demo.ts",
+    "media": "tsx scripts/render-media.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

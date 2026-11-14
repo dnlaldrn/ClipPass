@@ -4,6 +4,12 @@ import type { NoirEvent } from '@noirx402/agent-sdk'
 
 export type AuthorizedPayment = Extract<NoirEvent, { type: 'payment.authorized' }>
 
+/** On-chain payments name no asset, but artist plus price is unique in the catalog. */
+export function catalogMatch(merchant: string, amount: bigint, payees: Record<ArtistId, string>) {
+  const id = (Object.keys(ARTISTS) as ArtistId[]).find((id) => payees[id] === merchant)
+  return { artist: id && ARTISTS[id].name, asset: id && ASSETS.find((a) => a.artist === id && a.price === amount) }
+}
+
 /** The last 100 events. Refusals deliberately have no persistence or chain transaction. */
 export class ActivityLog {
   private items = new Map<string, ActivityItem>()
@@ -19,13 +25,11 @@ export class ActivityLog {
   }
 
   recordPayment(event: AuthorizedPayment, payees: Record<ArtistId, string>): void {
-    const id = (Object.keys(ARTISTS) as ArtistId[]).find((id) => payees[id] === event.merchant)
-    // On-chain events name no asset, but artist plus price is unique in the catalog.
-    const title = ASSETS.find((a) => a.artist === id && a.price === event.amount)?.title
+    const { artist, asset } = catalogMatch(event.merchant, event.amount, payees)
     this.record({
       id: event.txHash, at: event.ledgerClosedAt, kind: 'paid', amount: event.amount.toString(),
       address: event.merchant, hash: event.txHash,
-      ...(id ? { artist: ARTISTS[id].name } : {}), ...(title ? { title } : {}),
+      ...(artist ? { artist } : {}), ...(asset ? { title: asset.title } : {}),
     })
   }
 

@@ -33,7 +33,7 @@ test('valid proof returns the license', async () => {
   expect(res.status).toBe(200)
   expect(res.body).toEqual({
     assetId: 's-sizzle', title: 'Wok Sizzle', artist: 'Foley Fern', licenseId: 'h1',
-    download: 'https://clippass.example/download/s-sizzle?tx=h1', terms: 'single use in one reel',
+    download: '/api/licenses/h1/download', terms: 'single use in one reel',
   })
 })
 

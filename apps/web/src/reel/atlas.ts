@@ -14,8 +14,8 @@ const PAPER = '#f4efe9'
 const DIM = '#cdbfb2'
 const LANE = Object.fromEntries(LANES.map((l) => [l.type, l.label.toUpperCase()]))
 
-const EDGE = '"DotGothic16", ui-monospace, monospace'
-const FACE = '"Archivo Variable", "Archivo", system-ui, sans-serif'
+export const EDGE = '"DotGothic16", ui-monospace, monospace'
+export const FACE = '"Archivo Variable", "Archivo", system-ui, sans-serif'
 
 export async function fontsReady(): Promise<void> {
   try {
@@ -26,7 +26,7 @@ export async function fontsReady(): Promise<void> {
 }
 
 /** Deterministic 0..1 noise from a frame key, so a frame's motif never changes between redraws. */
-function rng(key: string) {
+export function rng(key: string) {
   let h = 2166136261
   for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
   return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296

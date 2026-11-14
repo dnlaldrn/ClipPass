@@ -25,6 +25,18 @@ export type ActivityItem = {
 }
 export type Activity = { items: ActivityItem[] }
 
+/** A license payment read back from Testnet by its transaction hash; the asset fields are set when payee and amount match the catalog. */
+export type LicenseCheck = {
+  hash: string
+  at: string
+  amount: string
+  address: string
+  artist?: string
+  assetId?: string
+  assetType?: AssetType
+  title?: string
+}
+
 export type Quote402 = {
   quoteId: string
   price: string
