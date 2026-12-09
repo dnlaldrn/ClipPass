@@ -1,5 +1,5 @@
 import type { JobStatus, JobView } from '@clippass/shared'
-import { checkoutEnded, isTerminalVelo, MAX_FAILED_POLLS, pollingEnded, showServerDown } from './jobState'
+import { agentWorking, checkoutEnded, isTerminalVelo, MAX_FAILED_POLLS, needsDoneCue, pollingEnded, showServerDown } from './jobState'
 
 const job = (status: JobStatus, veloStatus: string | null) => ({ status, veloStatus }) as JobView
 
@@ -28,4 +28,19 @@ test('Retry shows from the first failure on an empty page, and at the limit once
   expect(showServerDown(1, false)).toBe(true)
   expect(showServerDown(2, true)).toBe(false)
   expect(showServerDown(3, true)).toBe(true)
+})
+
+test('the agent is working until its done line is on the page, even while the Scribe still runs', () => {
+  const at = (action: string) => ({ at: '', action, reason: '' })
+  const running = (...trace: string[]) => ({ status: 'running', trace: trace.map(at) }) as unknown as JobView
+  expect(agentWorking(running('plan', 'paid'))).toBe(true)
+  expect(agentWorking(running('plan', 'paid', 'done'))).toBe(false)
+  expect(agentWorking({ status: 'done', trace: [] } as unknown as JobView)).toBe(false)
+})
+
+test('the done cue plays once: when the line arrives, or on the flip if it never did', () => {
+  expect(needsDoneCue('running', 'done', false)).toBe(true)
+  expect(needsDoneCue('running', 'done', true)).toBe(false) // the done line already played it
+  expect(needsDoneCue('done', 'done', false)).toBe(false)
+  expect(needsDoneCue(null, 'done', false)).toBe(false) // opened on a finished reel
 })

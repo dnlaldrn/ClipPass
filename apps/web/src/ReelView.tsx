@@ -14,7 +14,7 @@ import { Identicon } from './Identicon'
 import { Address } from './Address'
 import { Hash } from './Hash'
 import { Icon } from './Icon'
-import { checkoutEnded } from './jobState'
+import { agentWorking, checkoutEnded } from './jobState'
 import { totalSpent } from './receipt'
 import { ReelPreview } from './ReelPreview'
 
@@ -47,7 +47,7 @@ export function ReelView({ job, balances, payout, owner, finished = false, recei
   const payouts = payout?.payouts
   const payoutArtists = balances?.artists.filter(a => BigInt(a.pending) > 0n || payouts?.some(p => p.artist === a.id)) ?? []
   const ended = checkoutEnded(job)
-  const working = job.status === 'running'
+  const working = agentWorking(job)
   const latestLicense = job.licenses.at(-1)
   const latestPurchase = job.trace.find(d => d.hash === latestLicense?.hash && d.action === 'paid')
   const cardRefusal = job.trace.find(d => d.action === 'refused' && d.reason.includes('over_limit') && d.price)
@@ -94,10 +94,11 @@ export function ReelView({ job, balances, payout, owner, finished = false, recei
           <ol className="trace">{job.trace.map((d, i) => <li key={i} className={'line is-' + d.action}>
             <span className="timeline-icon"><Icon name={d.action} /></span>
             <div className="line-head"><span className="act">{ACTION_TEXT[d.action]}</span>{d.assetId && <span className="ep">/api/assets/{d.assetId}</span>}{d.price && <span className="amt">{xlm(d.price)} XLM</span>}</div>
-            {d.action === 'plan' ? <><div className="slot-chips" aria-label="Planned lanes in order">{SLOTS.map((type, n) => <span className="tag-chip" key={n}><Edge>{LANE_LABEL[type]}</Edge></span>)}</div><details><summary>Full plan</summary><p className="why">{d.reason}</p></details></>
+            {d.action === 'plan' ? <><div className="slot-chips" aria-label="Planned lanes in order">{SLOTS.map((type, n) => <span className="tag-chip" key={n}><Edge>{LANE_LABEL[type]}</Edge></span>)}</div><p className="why"><span className="model-tag">Planner</span> {d.planner ?? 'rules'}</p><details><summary>Full plan</summary><p className="why">{d.reason}</p></details></>
               : d.action === 'refused' ? <p className="why refusal-reason"><PencilMark><Edge>{d.reason}</Edge></PencilMark></p>
-              : d.action === 'done' ? <div className="trace-result">{d.reason.split('\n').map((line, n) => <p key={n}>{line}</p>)}</div>
+              : d.action === 'done' ? <div className="trace-result">{d.reason.split('\n').map((line, n) => <p key={n}>{line}</p>)}{job.recap && <p className="model-note"><span className="model-tag">model-written</span> {job.recap}</p>}</div>
               : <p className="why">{d.action === 'paid' ? d.reason.replace(/; [\d.]+ XLM within budget and card policy$/, '') : d.reason}</p>}
+            {d.note && <p className="why model-note"><span className="model-tag">model-written</span> {d.note}</p>}
             {d.hash && <Hash hash={d.hash} />}
           </li>)}{working && <li className="line working" role="status"><span className="timeline-icon"><Icon name="pick" /></span><Edge>AGENT WORKING</Edge></li>}</ol>
         </>}

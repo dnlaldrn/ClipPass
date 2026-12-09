@@ -8,6 +8,7 @@ import { QuoteStore } from './quotes'
 import { createVerifier } from './verifier'
 import { merchantRouter } from './merchant'
 import { runJob, createJobQueue } from './runner'
+import type { Auditor, Scribe, RecapFacts } from '@clippass/agent'
 import { ActivityLog } from './activity'
 
 const PAYEES = { lowtide: 'GLOW', lantern: 'GLAN', kestrel: 'GKES', fern: 'GFERN' }
@@ -114,4 +115,50 @@ test('queued jobs never pay concurrently (one agent key = one sequence number)',
   s.close()
   expect(s.jobs.get('j1')!.status).toBe('done')
   expect(s.jobs.get('j2')!.status).toBe('done')
+})
+
+describe('scribe', () => {
+  test('the recap is stored before the job is done, and is built from the reel’s facts', async () => {
+    const s = await setup()
+    let facts!: RecapFacts
+    let statusDuring = ''
+    const scribe: Scribe = async (f) => { facts = f; statusDuring = s.jobs.get('j1')!.status; return 'm: recap text' }
+    await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, scribe })
+    s.close()
+    const job = s.jobs.get('j1')!
+    expect(job.recap).toBe('m: recap text')
+    expect(job.status).toBe('done')
+    expect(statusDuring).toBe('running')
+    expect(facts.script).toBe(DEMO_SCRIPT)
+    expect(facts.licenses.map((l) => l.title)).toEqual(job.licenses.map((l) => l.title))
+    expect(facts.licenses[0]).toEqual({ title: 'Low Tide Lo-fi', artist: 'Lowtide Loops', price: '0.18' })
+    expect(facts.passed).toContainEqual({ title: 'Night Market Lights', reason: 'quote 0.18 above listed 0.12 XLM' })
+    expect(facts.passed).toContainEqual({ title: 'Neon Crown (exclusive rights)', reason: 'over_limit' })
+    expect(s.jobs.view('j1')!.recap).toBe('m: recap text')
+  })
+
+  test('a scribe that rejects or returns nothing leaves the reel exactly as it was', async () => {
+    const run = async (scribe?: Scribe) => {
+      const s = await setup()
+      await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, scribe })
+      s.close()
+      return s.jobs.get('j1')!
+    }
+    const base = await run()
+    for (const scribe of [async () => { throw new Error('boom') }, async () => null] as Scribe[]) {
+      const job = await run(scribe)
+      expect(job.status).toBe('done')
+      expect(job.recap).toBeUndefined()
+      expect(job.licenses.map((l) => [l.assetId, l.price])).toEqual(base.licenses.map((l) => [l.assetId, l.price]))
+      expect(job.summary).toBe(base.summary)
+    }
+  })
+})
+
+test('an auditor given to runJob explains the merchant’s overcharge on the job trace', async () => {
+  const s = await setup()
+  const auditor: Auditor = async (ctx) => `m: ${ctx.title} quoted ${ctx.quoted}`
+  await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, auditor })
+  s.close()
+  expect(s.jobs.get('j1')!.trace.find((d) => d.assetId === 'b-market')).toMatchObject({ action: 'skip', note: 'm: Night Market Lights quoted 0.18' })
 })

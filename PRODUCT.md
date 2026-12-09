@@ -35,7 +35,7 @@ The agent spends on its own, inside limits it cannot exceed. Each 402 quote name
 - Reels run one at a time (one agent key).
 - Moods: upbeat, chill, dramatic, cinematic.
 - Stack: Vite + React 18 SPA in `apps/web`, deployed on Vercel; API is Express on Render. The web bundle must not import the Stellar SDK; shared catalog values are mirrored in `apps/web/src/mirror.ts`, guarded by a test.
-- Optional local Ollama planner (`AGENT_LLM`) tags b-roll and SFX slots; music always keeps the creator's mood.
+- Three optional model agents run through a local freellmapi router, each with its own key and model: the Planner tags b-roll and SFX slots (music always keeps the creator's mood), the Auditor explains skipped or refused quotes, and the Scribe writes the job recap. No model can approve a payment or raise a price: the Planner only picks tags from each lane's list, and the code checks every quote against the catalog, the budget and the card limit.
 
 ## Brand Commitments
 

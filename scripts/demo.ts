@@ -3,7 +3,7 @@
 import type { AddressInfo } from 'node:net'
 import { NoirAgentClient, keypairSigner, toStroops, fromStroops } from '@noirx402/agent-sdk'
 import { assertTestnetContracts, readEnv, XLM_SAC, POLICY_MAX, DEMO_SCRIPT, txLink } from '@clippass/shared'
-import { runAgent, ollamaPlanner } from '@clippass/agent'
+import { agentConfig, llmAuditor, llmPlanner, runAgent } from '@clippass/agent'
 import { createApp } from '../apps/server/src/app'
 import { QuoteStore } from '../apps/server/src/quotes'
 import { createVerifier } from '../apps/server/src/verifier'
@@ -40,11 +40,14 @@ await new Promise((r) => server.once('listening', r))
 const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
 // 3. One reel
+const plannerCfg = agentConfig('PLANNER', process.env)
+const auditorCfg = agentConfig('AUDITOR', process.env) // the Scribe's recap lives on the job page, so check it through the server (DEV_ROUTES=1)
 console.log(`reel: "${DEMO_SCRIPT}" (mood chill, budget 2.5 XLM)`)
 const { licenses, summary } = await runAgent({
   script: DEMO_SCRIPT, mood: 'chill', budget: toStroops('2.5'), baseUrl, noir, agent, deviceHash: env.DEVICE_HASH,
-  planner: process.env.AGENT_LLM ? ollamaPlanner({ model: process.env.AGENT_LLM, url: process.env.OLLAMA_URL }) : undefined,
-  log: (d) => console.log(`  ${d.action.padEnd(8)} ${(d.assetId ?? '').padEnd(10)} ${d.reason.split('\n')[0]}`),
+  planner: plannerCfg ? llmPlanner(plannerCfg) : undefined,
+  auditor: auditorCfg ? llmAuditor(auditorCfg) : undefined,
+  log: (d) => console.log(`  ${d.action.padEnd(8)} ${(d.assetId ?? '').padEnd(10)} ${d.reason.split('\n')[0]}${d.note ? `  [${d.note}]` : ''}`),
 })
 stopWatch()
 server.close()

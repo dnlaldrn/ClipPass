@@ -12,6 +12,13 @@ export const checkoutEnded = (job: JobView) => job.status === 'awaiting_payment'
 
 export const pollingEnded = (job: JobView) => job.status === 'done' || job.status === 'failed' || checkoutEnded(job)
 
+/** The agent is busy until its `done` line is on the page; the Scribe may still run after it, before the status flips. */
+export const agentWorking = (job: JobView) => job.status === 'running' && job.trace.at(-1)?.action !== 'done'
+
+/** The done cue plays once: on the done line, or on the status flip when no done line was ever seen arriving. */
+export const needsDoneCue = (prev: JobView['status'] | null, next: JobView['status'], doneCued: boolean) =>
+  prev !== null && prev !== 'done' && next === 'done' && !doneCued
+
 /** Polling stops at the limit. With nothing on screen yet, the first failure already shows Retry. */
 export const showServerDown = (failures: number, hasJob: boolean) =>
   failures >= MAX_FAILED_POLLS || (!hasJob && failures > 0)

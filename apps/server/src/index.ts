@@ -11,7 +11,7 @@ import { createVerifier } from './verifier'
 import { merchantRouter } from './merchant'
 import { startPaymentWatch } from './noirWatch'
 import { runJob, createJobQueue } from './runner'
-import { ollamaPlanner } from '@clippass/agent'
+import { agentConfig, llmAuditor, llmPlanner, llmScribe } from '@clippass/agent'
 import { devRouter, devRoutesEnabled } from './dev'
 import { claimRouter } from './claim'
 import { restoreSuccessFlag } from './rpcShim'
@@ -51,9 +51,16 @@ const canStart = async (): Promise<CardCheck> => {
 
 const port = Number(process.env.PORT ?? 8787)
 const agent = keypairSigner(env.AGENT_SECRET) // the agent key lives only on the server
+// Three optional model agents, each with its own URL, key and model (a provider directly, or a local router). A bad model id throws here and stops the server.
+const plannerCfg = agentConfig('PLANNER', process.env)
+const auditorCfg = agentConfig('AUDITOR', process.env)
+const scribeCfg = agentConfig('SCRIBE', process.env)
+const planner = plannerCfg ? llmPlanner(plannerCfg) : undefined
+const auditor = auditorCfg ? llmAuditor(auditorCfg) : undefined
+const scribe = scribeCfg ? llmScribe(scribeCfg) : undefined
+for (const [name, cfg] of [['Planner', plannerCfg], ['Auditor', auditorCfg], ['Scribe', scribeCfg]] as const) console.log(`${name}: ${cfg ? cfg.model : 'off (rules / plain text)'}`)
 // The agent buys from our own merchant API over real HTTP, so the full 402 path runs.
-const planner = process.env.AGENT_LLM ? ollamaPlanner({ model: process.env.AGENT_LLM, url: process.env.OLLAMA_URL }) : undefined
-const enqueue = createJobQueue((id) => runJob(id, { jobs, noir, agent, deviceHash: env.DEVICE_HASH, baseUrl: `http://127.0.0.1:${port}`, planner, activity }))
+const enqueue = createJobQueue((id) => runJob(id, { jobs, noir, agent, deviceHash: env.DEVICE_HASH, baseUrl: `http://127.0.0.1:${port}`, planner, auditor, scribe, activity }))
 const startAgent = (id: string) => void enqueue(id)
 
 const routers = [

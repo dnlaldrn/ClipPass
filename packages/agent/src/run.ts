@@ -5,6 +5,7 @@ import { pick } from './pick'
 import { decide } from './decide'
 import { paidFetch } from './paidFetch'
 import type { Planner } from './llm'
+import type { Auditor, AuditCtx } from './auditor'
 
 export type NoirPort = {
   checkPayment: NoirAgentClient['checkPayment']
@@ -25,6 +26,8 @@ export async function runAgent(p: {
   delayMs?: number
   /** Optional model that re-tags the rule plan from the script. */
   planner?: Planner
+  /** Optional model that explains, in words, why the agent passed on or was refused a quote. Display only. */
+  auditor?: Auditor
   /** Called as each license is paid, before the reel finishes. */
   onLicense?: (l: License) => void
 }): Promise<{ licenses: License[]; spent: bigint; summary: string }> {
@@ -37,7 +40,13 @@ export async function runAgent(p: {
   let spent = 0n
   let stopped = null as string | null // a refusal for the whole card, not one asset, ends the reel
 
-  log({ action: 'plan', reason: `budget ${fromStroops(p.budget)} XLM; plan: ${slots.map((s) => `${s.type} (${s.why})`).join('; ')}` })
+  const planner = slots.find((s) => s.by)?.by
+  log({ action: 'plan', ...(planner && { planner }), reason: `budget ${fromStroops(p.budget)} XLM; plan: ${slots.map((s) => `${s.type} (${s.why})`).join('; ')}` })
+
+  /** The Auditor's note for a quote the agent will not pay; an auditor that rejects, or none, means no note. */
+  const audit = async (ctx: AuditCtx): Promise<{ note?: string }> => {
+    try { const note = await p.auditor?.(ctx); return note ? { note } : {} } catch { return {} }
+  }
 
   /** One purchase attempt. True when the agent itself passed on the quote, so the lane's next asset is worth a try. */
   async function attempt(asset: Asset, why: string): Promise<boolean> {
@@ -50,10 +59,11 @@ export async function runAgent(p: {
         price = BigInt(q.price)
         payee = q.merchant
         const d = decide(asset, price, p.budget - spent)
-        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason }); passed = true; return null }
+        const ctx = { title: asset.title, type: asset.type, listed: fromStroops(asset.price), quoted: fromStroops(price) }
+        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason, ...await audit({ ...ctx, reason: d.reason }) }); passed = true; return null }
         const check = await p.noir.checkPayment({ deviceHash: p.deviceHash, agent: p.agent.publicKey, asset: q.asset, amount: price })
         if (!check.ok) {
-          log({ action: 'refused', ...at, price: q.price, reason: check.reason })
+          log({ action: 'refused', ...at, price: q.price, reason: check.reason, ...await audit({ ...ctx, reason: check.reason }) })
           refusals.push(`${asset.title} (${asset.type}, ${check.reason})`)
           if (check.reason !== 'over_limit') stopped = check.reason // over_limit is this asset's price; the rest are the card's
           return null
