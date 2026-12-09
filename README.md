@@ -32,7 +32,9 @@ Short-form creators pay monthly stock media subscriptions, but many need only tw
 
 ClipPass gives an agent a constrained key on a Noir card. The owner sets the policy once: which key may spend, which asset, a cap per payment (1 XLM) and an expiry, all backed by an escrow. The creator pays a flat 1 XLM reel project fee through a Velo checkout, then the agent does the rest. It reads the script, plans one music track, one b-roll clip and one sound effect, and buys each one from a stock library that answers `402 Payment Required` with that asset's price. Each payment is made out to the artist's own Stellar account, and the transaction is the license receipt.
 
-Every reel also tries a 2 XLM exclusive-rights track. That is above the card's 1 XLM cap, so you can watch the card refuse the agent.
+Every reel also tries a 2 XLM exclusive-rights track. That is above the card's 1 XLM cap, so you can watch the card refuse the agent. The minimum budget is 2 XLM for the same reason: the agent would otherwise skip the exclusive as "over budget" before the card ever got to refuse it.
+
+The agent also checks prices itself. The stock library deliberately quotes Night Market Lights at 0.18 XLM against its 0.12 XLM listing, and the agent skips it. The card owner can switch the agent off at any time from the site with their own wallet ([Owner kill switch](#-owner-kill-switch)).
 
 The demo in one line: "This reel uses 3 assets from 3 artists. Here is the payment proof for every one. The agent tried an exclusive track and the card said no."
 
@@ -41,13 +43,14 @@ The demo in one line: "This reel uses 3 assets from 3 artists. Here is the payme
 ## 🤖 How the agentic payment works
 
 1. **A human pays for the project, not the media.** `POST /api/jobs` checks the script (1 to 500 characters), the mood and the budget, then creates a Velo checkout session for the 1 XLM fee. When Velo's signed `payment.succeeded` webhook arrives, the server starts the agent. No human click ever triggers a Noir payment.
-2. **The agent plans the reel.** It turns the script and mood into four slots: the exclusive first, then music, one b-roll and one SFX. That keeps a reel to three on-chain payments, since each one waits for Stellar to confirm. Script words are matched to each lane's tags, so "rainy" matches `rain` ([plan.ts](packages/agent/src/plan.ts#L13)). With `PLANNER_KEY` and `PLANNER_MODEL` set, a model reads the script and picks one tag for each b-roll and SFX slot, limited to each lane's tag list. Music always keeps the mood you chose ([llm.ts](packages/agent/src/llm.ts)). The exclusive slot is never sent to the model, so the card refusal always shows.
+2. **The agent plans the reel.** It turns the script and mood into four slots: the exclusive first, then music, one b-roll and one SFX. That keeps a reel to three on-chain payments, since each one waits for Stellar to confirm. Script words are matched to each lane's tags, so "rainy" matches `rain` ([plan.ts](packages/agent/src/plan.ts#L14)). With `PLANNER_KEY` and `PLANNER_MODEL` set, a model reads the script and picks one tag for each b-roll and SFX slot, limited to each lane's tag list. Music always keeps the mood you chose ([llm.ts](packages/agent/src/llm.ts)). The exclusive slot is never sent to the model, so the card refusal always shows.
 3. **The agent picks the cheapest match.** For each slot it ranks the unused assets by matching tags, then by price, and writes down why: "picked Wok Sizzle over Market Crowd: same match, 0.02 cheaper". It never licenses the same asset twice in one reel ([pick.ts](packages/agent/src/pick.ts#L6)).
 4. **Each asset starts with a 402.** `GET /api/assets/:id` answers `{ quoteId, price, asset, merchant, network, expiresAt }`, where `merchant` is that artist's address. The quote is random, single use and valid for 2 minutes ([merchant.ts](apps/server/src/merchant.ts#L14)).
-5. **The agent decides.** It skips anything over the remaining budget, or quoted above the catalog's listed price ([decide.ts](packages/agent/src/decide.ts#L5)). Otherwise it asks Noir `checkPayment`. If the card would refuse (`over_limit`, `expired`, `insufficient_escrow`, ...), it logs the reason and does not pay.
-6. **The agent pays the artist with its own key.** It calls `authorizePayment` to the artist's address with `keypairSigner(AGENT_SECRET)` and retries the request with `X-Payment: <tx hash>` and `X-Quote-Id` ([run.ts](packages/agent/src/run.ts#L61)).
+5. **The agent decides.** It skips anything over the remaining budget, or quoted above the catalog's listed price ([decide.ts](packages/agent/src/decide.ts#L5)), and tries the lane's next asset instead. Otherwise it asks Noir `checkPayment`. If the card would refuse (`over_limit`, `expired`, `insufficient_escrow`, ...), it logs the reason and does not pay. With `AUDITOR_KEY` and `AUDITOR_MODEL` set, a model adds one plain sentence explaining each skip or refusal; the sentence is only shown and never changes what is bought ([auditor.ts](packages/agent/src/auditor.ts)).
+6. **The agent pays the artist with its own key.** It calls `authorizePayment` to the artist's address with `keypairSigner(AGENT_SECRET)` and retries the request with `X-Payment: <tx hash>` and `X-Quote-Id` ([run.ts](packages/agent/src/run.ts#L71)).
 7. **The library verifies through Noir.** The server watches `payment.authorized` events for our device. It accepts a proof only if the payment went to the artist named on the quote, the device matches, the amount is at least the quoted price, the event came from the payment_escrow contract, and both the tx hash and the quote are unused and unexpired ([verifier.ts](apps/server/src/verifier.ts#L32)). Then it returns the license.
-8. **Artists collect.** "Pay out artists" claims each artist's pending balance with that artist's own key ([claim.ts](apps/server/src/claim.ts#L8)). The job page shows the license sheet (asset, artist, price, tx link) and every decision the agent made.
+8. **Artists collect.** An agent payment moves XLM from the card's escrow into the artist's pending balance inside the Noir contract. "Pay out artists" then claims each artist's pending balance with that artist's own key ([claim.ts](apps/server/src/claim.ts#L8)). The job page shows the license sheet (asset, artist, price, tx link), every decision the agent made, and, with `SCRIBE_KEY` and `SCRIBE_MODEL` set, a short recap written by the Scribe model. A finished reel also plays a 9-second vertical preview ([ReelPreview.tsx](apps/web/src/ReelPreview.tsx)) drawn from the clips it licensed.
+9. **Anyone can verify a license.** The receipt page downloads each licensed file, and the Verify page takes any transaction hash. `GET /api/licenses/:hash` reads that transaction from Stellar Testnet (Horizon) and answers only if it is a successful Noir `authorize` call from this card in XLM. It names the artist and asset when payee and amount match one catalog listing ([verify.ts](apps/server/src/verify.ts#L30)). `GET /api/licenses/:hash/download` sends the demo file for that asset. The hash is the key, and hashes are public on-chain, so anyone who finds one can download. That is fine for mocked media and would need a buyer sign-in before real media.
 
 All amounts are `bigint` stroops, converted only with the SDK's `toStroops` and `fromStroops`. Media is mocked by design. The catalog is 14 assets from 4 fictional studios ([catalog.ts](packages/shared/src/catalog.ts#L20)), each with a small demo file that ClipPass rendered itself; a paid license downloads it. Preview links use the reserved `clippass.example` domain. The payments are real Testnet payments.
 
@@ -92,16 +95,31 @@ There's a sequence diagram of one licensed asset in [docs/architecture.md](docs/
 | `execute` → `registerDevice` | [scripts/setup.ts:55](scripts/setup.ts#L55) |
 | `execute` → `registerAgent` (XLM SAC, 1 XLM cap, 30-day expiry) | [scripts/setup.ts:69](scripts/setup.ts#L69) |
 | `execute` → `fundEscrow` | [scripts/setup.ts:77](scripts/setup.ts#L77) |
-| `checkPayment` | [packages/agent/src/run.ts:55](packages/agent/src/run.ts#L55) |
-| `authorizePayment` (payee = the quote's artist) | [packages/agent/src/run.ts:61](packages/agent/src/run.ts#L61) |
+| `checkPayment` | [packages/agent/src/run.ts:64](packages/agent/src/run.ts#L64) |
+| `authorizePayment` (payee = the quote's artist) | [packages/agent/src/run.ts:71](packages/agent/src/run.ts#L71) |
 | `claim` (one per artist, signed by that artist) | [apps/server/src/claim.ts:18](apps/server/src/claim.ts#L18), used by [scripts/claim.ts:13](scripts/claim.ts#L13) and `scripts/demo.ts` |
 | `getEscrowToken` (startup asset check) | [apps/server/src/index.ts:34](apps/server/src/index.ts#L34) |
 | `getPendingBalance`, `getEscrowBalance` | [apps/server/src/claim.ts:56](apps/server/src/claim.ts#L56) |
 | `watch` (`payment.authorized`, filtered by `deviceHash`) | [apps/server/src/noirWatch.ts:19](apps/server/src/noirWatch.ts#L19) |
+| `getPolicy`, `getDeviceOwner` (is the agent switched on, who owns the card) | [apps/server/src/owner.ts:28](apps/server/src/owner.ts#L28), [apps/server/src/index.ts:48](apps/server/src/index.ts#L48) |
+| `prepare`, `submit` (the owner's wallet signs `revokeAgent` or `registerAgent`) | [apps/server/src/owner.ts:35](apps/server/src/owner.ts#L35), [apps/server/src/owner.ts:52](apps/server/src/owner.ts#L52) |
+| `execute` → `revokeAgent` (terminal version of the kill switch) | [scripts/revoke.ts:15](scripts/revoke.ts#L15) |
 
 We use `watch`, so `startWebhookRelay` and `verifyWebhookSignature` aren't needed.
 
 **SDK compatibility note.** SDK 0.3.0 throws away any RPC event without `inSuccessfulContractCall`. Stellar RPC v23 and later (Testnet runs v30) no longer send that field and only return events from successful calls. Without a fix, `watch`, `getEvents` and `startWebhookRelay` see nothing on Testnet today. [rpcShim.ts](apps/server/src/rpcShim.ts#L10) puts the flag back on the RPC response so the SDK's own decoder and `watch` work unchanged. Its test replays a real Testnet event to show both the bug and the fix ([rpcShim.test.ts](apps/server/src/rpcShim.test.ts#L1)).
+
+---
+
+## 🛑 Owner kill switch
+
+The card owner can switch the agent off, and on again, from the site. Open the start page or a job page with `?owner` on the end (for example `https://clippass.vercel.app/?owner`) and a "Card owner" box appears with **Revoke agent** and **Restore agent**.
+
+1. The server builds the `revokeAgent` or `registerAgent` transaction for the card owner's account (`POST /api/owner/prepare`).
+2. The owner's Freighter wallet signs it. No owner key lives on the server.
+3. The server checks that what came back is the same transaction it prepared, then submits it (`POST /api/owner/submit`).
+
+`?owner` only decides whether the box is shown. The security is the signature: anyone can press the buttons, but only the owner's wallet can sign, and the Noir contract checks that signature. While the agent is revoked the card refuses its next payment, and checkout refuses to open, so a visitor is not charged the Velo fee for a reel that cannot run. The same switch from a terminal is `npm run revoke`; `npm run setup` restores the agent.
 
 ---
 
@@ -117,7 +135,7 @@ We use `watch`, so `startWebhookRelay` and `verifyWebhookSignature` aren't neede
 
 ## ⛓️ Testnet proof
 
-One reel from `npm run demo` (script "Rain at a night market in Manila, street food sizzle, crowd chatter", mood chill, budget 2.5 XLM), recorded on Nov 7 with the rules planner.
+One reel from `npm run demo` (script "Rain at a night market in Manila, street food sizzle, crowd chatter", mood chill, budget 2.5 XLM), recorded on Nov 7 with the rules planner. It predates the deliberate Night Market Lights overcharge (Nov 10): a fresh run now skips that clip at its 0.18 XLM quote and licenses the next b-roll instead.
 
 License sheet, 3 assets from 3 artists, 0.35 XLM:
 
@@ -155,12 +173,12 @@ Card setup:
 ## 📁 Repo structure
 
 ```
-apps/web/        Vite + React site: start a reel, Library, Artists, Activity, Sample reel, license sheet, receipts, artist payouts
-apps/server/     Express: stock library 402 API, Velo checkout + webhook, Noir watch, agent runner, artist payouts
+apps/web/        Vite + React site: start a reel, Library, Artists and per-studio pages, Activity, Verify, Sample reel, job page with reel preview, license sheet, receipts and downloads, artist payouts, owner kill switch
+apps/server/     Express: stock library 402 API, Velo checkout + webhook, Noir watch, agent runner, artist payouts, catalog and activity feeds, license verify + download, owner kill switch; demo media in media/
 packages/agent/  plan, pick, decide, paidFetch, runAgent (all Noir payment calls), optional Planner, Auditor and Scribe model agents (client, llm, auditor, scribe)
 packages/shared/ asset catalog, artists, moods, contract IDs + assertion, XLM SAC, types, env reader
-scripts/         setup.ts (rebuild Testnet state), claim.ts (pay out artists), demo.ts
-docs/            architecture, screenshots, design specs and plans
+scripts/         setup.ts (rebuild Testnet state), claim.ts (pay out artists), revoke.ts (owner kill switch), demo.ts, check-agents.ts, render-media.ts
+docs/            architecture, deploy, screenshots, design specs and plans
 ```
 
 ---
@@ -197,12 +215,15 @@ docs/            architecture, screenshots, design specs and plans
    Other commands:
 
    ```bash
-   npm test             # 163 unit tests
+   npm test             # 259 unit tests in 43 files
    npm run demo         # one reel end to end on Testnet, then artist payouts; prints every link
    npm run claim        # pay out every artist with pending earnings
+   npm run revoke       # owner kill switch from the terminal; npm run setup restores the agent
+   npm run agents:check # ask each configured model agent one question and print whether it answered
+   npm run media        # re-render the demo media in apps/server/media (needs ffmpeg; the files are committed)
    ```
 
-   To try the site locally without a Velo checkout, set `DEV_ROUTES=1` in `.env`, give `VELO_API_KEY` and `VELO_WEBHOOK_SECRET` any placeholder value (the server won't start without them, and only the Velo checkout needs real ones), and click **Run test reel without Velo (local only)** on the start page. That button exists only in the `npm run dev:web` build, never in production. You can also start a reel with `curl -X POST localhost:8787/api/dev/jobs -H 'content-type: application/json' -d '{"mood":"chill","budget":"2.5"}'` (the script defaults to the demo script). Reels run one at a time because they all pay with the same agent key.
+   To try the site locally without a Velo checkout, set `DEV_ROUTES=1` in `.env`, give `VELO_API_KEY` and `VELO_WEBHOOK_SECRET` any placeholder value (the server won't start without them, and only the Velo checkout needs real ones), and open **Local testing** on the start page and click **Run Testnet reel without Velo**. That button exists only in the `npm run dev:web` build, never in production. You can also start a reel with `curl -X POST localhost:8787/api/dev/jobs -H 'content-type: application/json' -d '{"mood":"chill","budget":"2.5"}'` (the script defaults to the demo script). Reels run one at a time because they all pay with the same agent key.
 
 ---
 
@@ -222,12 +243,13 @@ docs/            architecture, screenshots, design specs and plans
 | `DEV_ROUTES` | `1` turns on `POST /api/dev/jobs`, which starts a reel without a Velo checkout. Local only. Never set it on Render, because anyone could spend the card's escrow | Set it yourself in your local `.env` |
 | `PORT` | Port the API listens on | Defaults to `8787` |
 | `NODE_ENV` | Set to `production` on Render so error responses don't include stack traces | Render environment settings |
-| `FREELLMAPI_URL` | Address of your local freellmapi router (OpenAI-compatible). A per-agent `<NAME>_URL` overrides it | Defaults to `http://localhost:3001/v1` |
-| `PLANNER_KEY`, `PLANNER_MODEL` | Planner agent: reads the script and tags each b-roll and SFX slot (e.g. GPT-OSS 20B). Either one empty: rules only. If the router is down, the agent falls back to the rules | The key and the pinned model id come from the freellmapi dashboard |
-| `AUDITOR_KEY`, `AUDITOR_MODEL` | Auditor agent: adds a one-sentence note to a skipped or refused quote (e.g. GLM 4.7 Flash). Display only | Same |
-| `SCRIBE_KEY`, `SCRIBE_MODEL` | Scribe agent: writes a short recap on the finished job page (e.g. GPT-OSS 120B). Display only | Same |
+| `PLANNER_URL`, `AUDITOR_URL`, `SCRIBE_URL` | Base URL of each model agent's OpenAI-compatible endpoint. Overrides `FREELLMAPI_URL` | `.env.example` points all three at Groq (`https://api.groq.com/openai/v1`) |
+| `FREELLMAPI_URL` | Address of a local freellmapi router, used when an agent has no `<NAME>_URL` | Defaults to `http://localhost:3001/v1` |
+| `PLANNER_KEY`, `PLANNER_MODEL` | Planner agent: reads the script and tags each b-roll and SFX slot (`.env.example`: `openai/gpt-oss-20b`). Either one empty: rules only. If the endpoint is down, the agent falls back to the rules | The provider's own key and a pinned model id |
+| `AUDITOR_KEY`, `AUDITOR_MODEL` | Auditor agent: adds a one-sentence note to a skipped or refused quote (`.env.example`: `openai/gpt-oss-20b`). Display only | Same |
+| `SCRIBE_KEY`, `SCRIBE_MODEL` | Scribe agent: writes a short recap on the finished job page (`.env.example`: `openai/gpt-oss-120b`). Display only | Same |
 
-Each agent talks to an OpenAI-compatible endpoint: a freellmapi router on your machine, or a provider directly (set `<NAME>_URL` to its base URL and `<NAME>_KEY` to that provider's own key). With a router on localhost the hosted site shows the rules planner and plain text; with direct provider keys set on Render it can run them too. `npm run agents:check` calls each configured agent once and prints whether it answered, without printing any key. A model id of `auto` or any Gemini or Gemma model is refused at startup. No model can approve a payment or raise a price: the Planner only picks tags from each lane's list, and the code checks every quote against the catalog, the budget and the card limit.
+Each agent talks to an OpenAI-compatible endpoint: a provider directly (set `<NAME>_URL`, `<NAME>_KEY` and `<NAME>_MODEL`), or a freellmapi router on your machine. With no keys set, the site shows the rules planner and plain text. The script you type is sent to the Planner and Scribe's provider when those keys are set. `npm run agents:check` calls each configured agent once and prints whether it answered, without printing any key. A model id of `auto` or any Gemini or Gemma model is refused at startup. No model can approve a payment or raise a price: the Planner only picks tags from each lane's list, and the code checks every quote against the catalog, the budget and the card limit.
 
 **Deploying:** see [docs/deploy.md](docs/deploy.md).
 
