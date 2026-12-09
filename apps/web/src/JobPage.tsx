@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DecisionAction, JobView } from '@clippass/shared'
 import { ApiError, claim, getBalances, getJob, type Balances, type Payout } from './api'
-import { MAX_FAILED_POLLS, pollingEnded, showServerDown } from './jobState'
+import { agentWorking, MAX_FAILED_POLLS, needsDoneCue, pollingEnded, showServerDown } from './jobState'
 import { ReelMissing, ServerDown } from './Notices'
 import { ReelView } from './ReelView'
 import { OwnerControls, ownerLink } from './OwnerControls'
@@ -20,7 +20,7 @@ export function JobPage({ jobId }: { jobId: string }) {
   const [claiming, setClaiming] = useState(false)
   const [finishedNow, setFinishedNow] = useState(false)
   // Kept across Retry, so a reel that moved on during an outage still plays its cues.
-  const seen = useRef<{ count: number | null; status: JobView['status'] | null }>({ count: null, status: null })
+  const seen = useRef<{ count: number | null; status: JobView['status'] | null; doneCued: boolean }>({ count: null, status: null, doneCued: false })
   useEffect(() => {
     let disposed = false, stopped = false, pending = false, balancePending = false, failed = 0
     const cues: ReturnType<typeof setTimeout>[] = []
@@ -37,14 +37,13 @@ export function JobPage({ jobId }: { jobId: string }) {
       if (disposed) return
       if (result.status === 'fulfilled') {
         const j = result.value
-        const { count, status } = seen.current
+        const { count, status, doneCued } = seen.current
         const fresh = count === null ? [] : j.trace.slice(count)
         fresh.forEach((d, i) => cues.push(setTimeout(() => sound.play(CUES[d.action]), i * 150)))
-        if (status !== null && status !== 'done' && j.status === 'done') {
-          setFinishedNow(true)
-          if (!fresh.some(d => d.action === 'done')) cues.push(setTimeout(() => sound.play('done'), fresh.length * 150))
-        }
-        seen.current = { count: j.trace.length, status: j.status }
+        const cued = doneCued || fresh.some(d => d.action === 'done') // the done line arrives before the Scribe finishes
+        if (status !== null && status !== 'done' && j.status === 'done') setFinishedNow(true)
+        if (needsDoneCue(status, j.status, cued)) cues.push(setTimeout(() => sound.play('done'), fresh.length * 150))
+        seen.current = { count: j.trace.length, status: j.status, doneCued: cued }
         failed = 0
         setFailures(0)
         setJob(j)
@@ -65,7 +64,7 @@ export function JobPage({ jobId }: { jobId: string }) {
     return () => { disposed = true; clearInterval(id); cues.forEach(clearTimeout); sound.stopHum() }
   }, [jobId, attempt])
   const down = showServerDown(failures, !!job)
-  const humming = job?.status === 'running' && !down
+  const humming = !!job && agentWorking(job) && !down
   useEffect(() => {
     if (humming) sound.startHum()
     else sound.stopHum()

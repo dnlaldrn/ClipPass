@@ -17,6 +17,7 @@
     "claim": "tsx scripts/claim.ts",
     "revoke": "tsx scripts/revoke.ts",
     "demo": "tsx scripts/demo.ts",
+    "agents:check": "tsx scripts/check-agents.ts",
     "media": "tsx scripts/render-media.ts"
   },
   "devDependencies": {

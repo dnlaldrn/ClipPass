@@ -1,5 +1,6 @@
 import type { NoirSigner } from '@noirx402/agent-sdk'
-import { runAgent, type NoirPort, type Planner } from '@clippass/agent'
+import { fromStroops } from '@noirx402/agent-sdk'
+import { runAgent, type NoirPort, type Auditor, type Planner, type Scribe } from '@clippass/agent'
 import { randomUUID } from 'node:crypto'
 import { ARTISTS, assetById } from '@clippass/shared'
 import type { JobStore } from './jobs'
@@ -17,7 +18,7 @@ export function createJobQueue(run: (jobId: string) => Promise<void>): (jobId: s
 /** Runs the agent for a paid job, streaming its decisions into the job so polling shows progress. Never rejects. */
 export async function runJob(
   jobId: string,
-  d: { jobs: JobStore; noir: NoirPort; agent: NoirSigner; deviceHash: string; baseUrl: string; delayMs?: number; planner?: Planner; activity?: ActivityLog },
+  d: { jobs: JobStore; noir: NoirPort; agent: NoirSigner; deviceHash: string; baseUrl: string; delayMs?: number; planner?: Planner; auditor?: Auditor; scribe?: Scribe; activity?: ActivityLog },
 ): Promise<void> {
   const job = d.jobs.get(jobId)
   if (!job) return
@@ -36,12 +37,19 @@ export async function runJob(
             ...(asset ? { artist: ARTISTS[asset.artist].name } : {}),
           })
         }
-      }, delayMs: d.delayMs, planner: d.planner,
+      }, delayMs: d.delayMs, planner: d.planner, auditor: d.auditor,
       onLicense: (l) => {
         job.licenses.push(l) // live, so the sheet fills while polling and survives a crash
         d.activity?.recordLicense(l)
       },
     })
+    // before 'done', so the page sees the recap with the finished job; the Scribe has its own timeout and never rejects
+    const recap = await d.scribe?.({
+      script: job.script,
+      licenses: result.licenses.map((l) => ({ title: l.title, artist: l.artist, price: fromStroops(BigInt(l.price)) })),
+      passed: job.trace.filter((t) => t.action === 'skip' || t.action === 'refused').map((t) => ({ title: t.title, reason: t.reason })),
+    }).catch(() => null)
+    if (recap) job.recap = recap
     job.summary = result.summary
     job.status = 'done'
   } catch (e) {

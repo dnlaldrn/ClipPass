@@ -1,6 +1,6 @@
 import { NoirContractError, type NoirSigner } from '@noirx402/agent-sdk'
 import { DEMO_SCRIPT, POLICY_MAX, assetById, type Decision, type Mood } from '@clippass/shared'
-import { makePlan, pick, runAgent, paidFetch, type NoirPort, type Planner } from './index'
+import { makePlan, pick, runAgent, paidFetch, type Auditor, type AuditCtx, type NoirPort, type Planner } from './index'
 
 const signer: NoirSigner = { publicKey: 'GAGENT', signTransaction: async () => '' }
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
@@ -43,11 +43,11 @@ function fakeNoir(o: { throwOnce?: boolean; revokeAfter?: number } = {}) {
   return { noir, authorized, counts }
 }
 
-async function run(budget: bigint, m = fakeMerchant(), n = fakeNoir(), script = DEMO_SCRIPT, mood: Mood = 'chill', planner?: Planner) {
+async function run(budget: bigint, m = fakeMerchant(), n = fakeNoir(), script = DEMO_SCRIPT, mood: Mood = 'chill', planner?: Planner, auditor?: Auditor) {
   const log: Decision[] = []
   const result = await runAgent({
     script, mood, budget, baseUrl: 'http://merchant', noir: n.noir, agent: signer, deviceHash: 'ab'.repeat(32),
-    log: (d) => log.push(d), fetch: m.fetch, delayMs: 0, planner,
+    log: (d) => log.push(d), fetch: m.fetch, delayMs: 0, planner, auditor,
   })
   return { log, result, ...n, ...m }
 }
@@ -169,4 +169,45 @@ test('declined quote makes no proof request', async () => {
   const m = fakeMerchant()
   expect(await paidFetch('http://merchant/api/assets/s-sizzle', async () => null, { fetch: m.fetch })).toEqual({ status: 'declined' })
   expect(m.proofs).toHaveLength(0)
+})
+
+describe('plan row names the planner', () => {
+  test('a model-tagged slot puts its model on the plan decision', async () => {
+    const planner: Planner = async (_s, _m, slots) => slots.map((s, i) => (i === 2 ? { ...s, by: 'm' } : s))
+    const { log } = await runWith({ budget: 25_000_000n, planner })
+    expect(log.find((d) => d.action === 'plan')?.planner).toBe('m')
+  })
+  test('the rule plan has no planner', async () => {
+    const { log } = await runWith({ budget: 25_000_000n })
+    expect(log.find((d) => d.action === 'plan')).not.toHaveProperty('planner')
+  })
+})
+
+describe('auditor', () => {
+  const overcharge = () => fakeMerchant({ overcharge: { 'b-market': 1_800_000n } })
+
+  test('explains the skip and the card refusal, and is never asked about a paid asset', async () => {
+    const asked: AuditCtx[] = []
+    const auditor: Auditor = async (ctx) => { asked.push(ctx); return `m: about ${ctx.title}` }
+    const { log, result } = await run(25_000_000n, overcharge(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, auditor)
+    expect(log.find((d) => d.action === 'skip' && d.assetId === 'b-market')).toMatchObject({ note: 'm: about Night Market Lights' })
+    expect(log.find((d) => d.action === 'refused' && d.assetId === 'x-crown')).toMatchObject({ note: 'm: about Neon Crown (exclusive rights)' })
+    expect(asked).toContainEqual({ title: 'Night Market Lights', type: 'broll', listed: '0.12', quoted: '0.18', reason: 'quote 0.18 above listed 0.12 XLM' })
+    expect(asked).toContainEqual({ title: 'Neon Crown (exclusive rights)', type: 'exclusive', listed: '2', quoted: '2', reason: 'over_limit' })
+    const paidTitles = result.licenses.map((l) => l.title)
+    expect(asked.some((c) => paidTitles.includes(c.title))).toBe(false)
+    expect(log.filter((d) => d.action === 'paid').every((d) => d.note === undefined)).toBe(true)
+  })
+
+  test.each([
+    ['rejects', async () => { throw new Error('boom') }],
+    ['returns nothing', async () => null],
+  ])('an auditor that %s changes nothing about what is bought', async (_name, auditor) => {
+    const base = await run(25_000_000n, overcharge())
+    const withAuditor = await run(25_000_000n, overcharge(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, auditor as Auditor)
+    expect(withAuditor.result).toEqual(base.result)
+    expect(withAuditor.authorized).toEqual(base.authorized)
+    expect(withAuditor.log.some((d) => d.note !== undefined)).toBe(false)
+    expect(withAuditor.log.map((d) => d.reason)).toEqual(base.log.map((d) => d.reason))
+  })
 })

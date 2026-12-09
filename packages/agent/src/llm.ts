@@ -1,17 +1,16 @@
 import type { Mood } from '@clippass/shared'
+import { askTool, type AgentConfig } from './client'
 import { laneTags, type Slot } from './plan'
 
 export type Planner = (script: string, mood: Mood, slots: Slot[]) => Promise<Slot[]>
 
 /**
- * Local model (Ollama) that reads the script and picks one tag per b-roll and sfx slot.
+ * The Planner agent: a model reads the script and picks one tag per b-roll and sfx slot.
  * Tags are limited to each lane's vocabulary (schema enum, re-checked on the reply). Music keeps the creator's mood,
  * and the exclusive slot is never sent, so every reel still reaches the card's over-limit refusal.
  * Any failure returns the rule slots unchanged.
  */
-export function ollamaPlanner(o: { model: string; url?: string; timeoutMs?: number; fetch?: typeof fetch }): Planner {
-  const url = (o.url ?? 'http://localhost:11434').replace(/\/$/, '')
-  const doFetch = o.fetch ?? fetch
+export function llmPlanner(cfg: AgentConfig, o: { timeoutMs?: number; fetch?: typeof fetch } = {}): Planner {
   return async (script, mood, slots) => {
     const seen: Record<string, number> = {}
     // schema keys: broll1, sfx1 (numbered per lane). Music keeps the creator's chosen mood; the exclusive is never sent.
@@ -29,24 +28,15 @@ export function ollamaPlanner(o: { model: string; url?: string; timeoutMs?: numb
       'Use different b-roll and sfx tags where the script allows.',
     ].join('\n')
     try {
-      const res = await doFetch(`${url}/api/chat`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        signal: AbortSignal.timeout(o.timeoutMs ?? 30_000),
-        body: JSON.stringify({
-          model: o.model,
-          stream: false,
-          options: { temperature: 0 },
-          format: { type: 'object', properties: props, required: Object.keys(props) },
-          messages: [{ role: 'user', content: prompt }],
-        }),
+      const { out: raw, model } = await askTool({
+        cfg, prompt, timeoutMs: o.timeoutMs ?? 30_000, fetch: o.fetch,
+        tool: { name: 'plan', description: 'Record the chosen tag for each slot.', schema: { type: 'object', properties: props, required: Object.keys(props) } },
       })
-      if (!res.ok) throw new Error(`ollama ${res.status}`)
-      const out = JSON.parse(((await res.json()) as { message?: { content?: string } }).message?.content ?? '')
+      const out = raw as Record<string, { tag?: unknown; why?: unknown } | undefined> | null
       return slots.map((s, i) => {
         const r = keys[i] ? out?.[keys[i]!] : undefined
         if (typeof r?.tag !== 'string' || !laneTags(s.type).includes(r.tag) || typeof r.why !== 'string') return s
-        return { ...s, tags: [r.tag], why: `${o.model}: ${r.why.slice(0, 120)}` }
+        return { ...s, tags: [r.tag], why: `${model}: ${r.why.slice(0, 120)}`, by: model }
       })
     } catch (e) {
       console.warn(`planner fell back to rules: ${e instanceof Error ? e.message : String(e)}`)

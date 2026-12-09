@@ -591,6 +591,9 @@ footer .edge { white-space: normal; }
 .line summary { width: fit-content; cursor: pointer; color: var(--acetate-deep); }
 .trace-result p { margin: 6px 0; overflow-wrap: anywhere; }
 .trace-result p:first-child { font-weight: 600; }
+/* Text written by a model (Auditor note, Scribe recap): set apart so it is never read as the agent's own record. */
+.model-note { font-style: italic; color: var(--pencil); }
+.model-tag { font-style: normal; font-size: 0.75em; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 0.5em; }
 .working > .edge { animation: gentle-pulse 1.6s var(--ease) infinite; }
 .pencil-ring path { stroke-dasharray: 360; stroke-dashoffset: 0; animation: pencil-draw 600ms var(--ease); }
 .pencil-ring path { vector-effect: non-scaling-stroke; }

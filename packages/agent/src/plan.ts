@@ -1,6 +1,7 @@
 import { ASSETS, type AssetType, type Mood } from '@clippass/shared'
 
-export type Slot = { type: AssetType; tags: string[]; why: string }
+/** `by` names the model that tagged this slot; absent when the rules did. */
+export type Slot = { type: AssetType; tags: string[]; why: string; by?: string }
 
 /** A lane's tag vocabulary: every tag its assets carry, in first-seen order. */
 export const laneTags = (type: AssetType): string[] =>

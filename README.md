@@ -41,7 +41,7 @@ The demo in one line: "This reel uses 3 assets from 3 artists. Here is the payme
 ## 🤖 How the agentic payment works
 
 1. **A human pays for the project, not the media.** `POST /api/jobs` checks the script (1 to 500 characters), the mood and the budget, then creates a Velo checkout session for the 1 XLM fee. When Velo's signed `payment.succeeded` webhook arrives, the server starts the agent. No human click ever triggers a Noir payment.
-2. **The agent plans the reel.** It turns the script and mood into four slots: the exclusive first, then music, one b-roll and one SFX. That keeps a reel to three on-chain payments, since each one waits for Stellar to confirm. Script words are matched to each lane's tags, so "rainy" matches `rain` ([plan.ts](packages/agent/src/plan.ts#L13)). With `AGENT_LLM` set, a local Ollama model reads the script and picks one tag for each b-roll and SFX slot, limited to each lane's tag list. Music always keeps the mood you chose ([llm.ts](packages/agent/src/llm.ts#L12)). The exclusive slot is never sent to the model, so the card refusal always shows.
+2. **The agent plans the reel.** It turns the script and mood into four slots: the exclusive first, then music, one b-roll and one SFX. That keeps a reel to three on-chain payments, since each one waits for Stellar to confirm. Script words are matched to each lane's tags, so "rainy" matches `rain` ([plan.ts](packages/agent/src/plan.ts#L13)). With `PLANNER_KEY` and `PLANNER_MODEL` set, a model reads the script and picks one tag for each b-roll and SFX slot, limited to each lane's tag list. Music always keeps the mood you chose ([llm.ts](packages/agent/src/llm.ts)). The exclusive slot is never sent to the model, so the card refusal always shows.
 3. **The agent picks the cheapest match.** For each slot it ranks the unused assets by matching tags, then by price, and writes down why: "picked Wok Sizzle over Market Crowd: same match, 0.02 cheaper". It never licenses the same asset twice in one reel ([pick.ts](packages/agent/src/pick.ts#L6)).
 4. **Each asset starts with a 402.** `GET /api/assets/:id` answers `{ quoteId, price, asset, merchant, network, expiresAt }`, where `merchant` is that artist's address. The quote is random, single use and valid for 2 minutes ([merchant.ts](apps/server/src/merchant.ts#L14)).
 5. **The agent decides.** It skips anything over the remaining budget, or quoted above the catalog's listed price ([decide.ts](packages/agent/src/decide.ts#L5)). Otherwise it asks Noir `checkPayment`. If the card would refuse (`over_limit`, `expired`, `insufficient_escrow`, ...), it logs the reason and does not pay.
@@ -157,7 +157,7 @@ Card setup:
 ```
 apps/web/        Vite + React site: start a reel, Library, Artists, Activity, Sample reel, license sheet, receipts, artist payouts
 apps/server/     Express: stock library 402 API, Velo checkout + webhook, Noir watch, agent runner, artist payouts
-packages/agent/  plan, pick, decide, paidFetch, runAgent (all Noir payment calls), optional Ollama planner
+packages/agent/  plan, pick, decide, paidFetch, runAgent (all Noir payment calls), optional Planner, Auditor and Scribe model agents (client, llm, auditor, scribe)
 packages/shared/ asset catalog, artists, moods, contract IDs + assertion, XLM SAC, types, env reader
 scripts/         setup.ts (rebuild Testnet state), claim.ts (pay out artists), demo.ts
 docs/            architecture, screenshots, design specs and plans
@@ -222,8 +222,12 @@ docs/            architecture, screenshots, design specs and plans
 | `DEV_ROUTES` | `1` turns on `POST /api/dev/jobs`, which starts a reel without a Velo checkout. Local only. Never set it on Render, because anyone could spend the card's escrow | Set it yourself in your local `.env` |
 | `PORT` | Port the API listens on | Defaults to `8787` |
 | `NODE_ENV` | Set to `production` on Render so error responses don't include stack traces | Render environment settings |
-| `AGENT_LLM` | Ollama model that reads the script and tags each slot (e.g. `qwen2.5:3b-instruct`). Empty: rules only. If Ollama is down, the agent falls back to the rules | `ollama pull qwen2.5:3b-instruct` |
-| `OLLAMA_URL` | Ollama address | Defaults to `http://localhost:11434` |
+| `FREELLMAPI_URL` | Address of your local freellmapi router (OpenAI-compatible). A per-agent `<NAME>_URL` overrides it | Defaults to `http://localhost:3001/v1` |
+| `PLANNER_KEY`, `PLANNER_MODEL` | Planner agent: reads the script and tags each b-roll and SFX slot (e.g. GPT-OSS 20B). Either one empty: rules only. If the router is down, the agent falls back to the rules | The key and the pinned model id come from the freellmapi dashboard |
+| `AUDITOR_KEY`, `AUDITOR_MODEL` | Auditor agent: adds a one-sentence note to a skipped or refused quote (e.g. GLM 4.7 Flash). Display only | Same |
+| `SCRIBE_KEY`, `SCRIBE_MODEL` | Scribe agent: writes a short recap on the finished job page (e.g. GPT-OSS 120B). Display only | Same |
+
+Each agent talks to an OpenAI-compatible endpoint: a freellmapi router on your machine, or a provider directly (set `<NAME>_URL` to its base URL and `<NAME>_KEY` to that provider's own key). With a router on localhost the hosted site shows the rules planner and plain text; with direct provider keys set on Render it can run them too. `npm run agents:check` calls each configured agent once and prints whether it answered, without printing any key. A model id of `auto` or any Gemini or Gemma model is refused at startup. No model can approve a payment or raise a price: the Planner only picks tags from each lane's list, and the code checks every quote against the catalog, the budget and the card limit.
 
 **Deploying:** see [docs/deploy.md](docs/deploy.md).
 
