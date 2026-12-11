@@ -56,6 +56,17 @@ test('POST /api/jobs creates a session', async () => {
   expect(o).toEqual({ idempotencyKey: `job:${res.body.jobId}` })
 })
 
+test('checkout returns to the local site it started on, never to a foreign one', async () => {
+  const { app, creates } = setup()
+  const start = (origin: string) => request(app).post('/api/jobs').set('Origin', origin).send({ script: DEMO_SCRIPT, mood: 'chill', budget: '2.5' })
+  const local = await start('http://localhost:5173')
+  expect(creates[0].p).toMatchObject({ successUrl: `http://localhost:5173/jobs/${local.body.jobId}`, cancelUrl: 'http://localhost:5173/?checkout-cancelled' })
+  const ipv6 = await start('http://[::1]:5173')
+  expect(creates[1].p.successUrl).toBe(`http://[::1]:5173/jobs/${ipv6.body.jobId}`)
+  const foreign = await start('https://evil.example')
+  expect(creates[2].p.successUrl).toBe(`${WEB}/jobs/${foreign.body.jobId}`)
+})
+
 test('low escrow returns 503 without opening checkout', async () => {
   const canStart = vi.fn(async (): Promise<CardCheck> => 'no_funds')
   const { app, creates } = setup('pending', canStart)

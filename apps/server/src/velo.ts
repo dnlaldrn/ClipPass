@@ -27,6 +27,18 @@ export function parseBudget(raw: unknown): bigint | null {
   }
 }
 
+/**
+ * Where checkout sends the buyer back: the site they started on when it is a local dev server, else WEB_ORIGIN.
+ * The Origin header is caller-controlled, so it is never trusted beyond loopback: no open redirect from a real checkout.
+ */
+export function returnOrigin(origin: string | undefined, webOrigin: string): string {
+  try {
+    const url = new URL(origin ?? '')
+    if (url.origin === origin && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return origin
+  } catch {}
+  return webOrigin
+}
+
 /** Whether the card can pay for a reel right now, and if not, why. */
 export type CardCheck = 'ok' | 'no_funds' | 'agent_off'
 
@@ -73,6 +85,7 @@ export function veloRouter(d: {
     if (error) return res.status(503).json({ error })
 
     const jobId = randomUUID()
+    const site = returnOrigin(req.get('origin'), d.webOrigin)
     let session: Awaited<ReturnType<VeloLike['checkout']['sessions']['create']>>
     try {
       session = await d.velo.checkout.sessions.create(
@@ -80,8 +93,8 @@ export function veloRouter(d: {
           amount: JOB_FEE,
           asset: VELO_ASSET,
           description: `ClipPass reel project: ${script.slice(0, 80)}`,
-          successUrl: `${d.webOrigin}/jobs/${jobId}`,
-          cancelUrl: `${d.webOrigin}/?checkout-cancelled`,
+          successUrl: `${site}/jobs/${jobId}`,
+          cancelUrl: `${site}/?checkout-cancelled`,
         },
         { idempotencyKey: `job:${jobId}` },
       )
