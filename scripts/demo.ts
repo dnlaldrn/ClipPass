@@ -46,8 +46,8 @@ console.log(`reel: "${DEMO_SCRIPT}" (mood chill, budget 2.5 XLM)`)
 const { licenses, summary } = await runAgent({
   script: DEMO_SCRIPT, mood: 'chill', budget: toStroops('2.5'), baseUrl, noir, agent, deviceHash: env.DEVICE_HASH,
   planner: plannerCfg ? { cfg: plannerCfg } : undefined,
-  auditor: auditorCfg ? llmAuditor(auditorCfg) : undefined,
-  log: (d) => console.log(`  ${d.action.padEnd(8)} ${(d.assetId ?? '').padEnd(10)} ${d.reason.split('\n')[0]}${d.note ? `  [${d.note}]` : ''}`),
+  auditor: auditorCfg ? llmAuditor({ cfg: auditorCfg }, payees(artists)) : undefined,
+  log: (d) => console.log(`  ${d.action.padEnd(8)} ${(d.assetId ?? '').padEnd(10)} ${d.reason.split('\n')[0]}${d.audit ? `  [Auditor ${d.audit.verdict}: ${d.audit.reason}]` : ''}`),
 })
 stopWatch()
 server.close()

@@ -61,6 +61,7 @@ export function outcomeLine(assetId: string, o: Outcome): string {
   switch (o.kind) {
     case 'paid': return `${assetId}: paid ${fromStroops(o.price)} XLM`
     case 'skip': return `${assetId}: skipped by code, ${o.reason}`
+    case 'veto': return `${assetId}: vetoed by the Auditor: ${o.reason}`
     case 'refused': return `${assetId}: refused by the card (${o.reason})`
     case 'failed': return `${assetId}: failed, ${o.reason}`
   }

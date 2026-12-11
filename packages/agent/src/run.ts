@@ -1,15 +1,18 @@
 import { NoirContractError, fromStroops, type NoirAgentClient, type NoirSigner } from '@noirx402/agent-sdk'
-import { ARTISTS, type Asset, type Decision, type License, type Mood, type PlannerPick } from '@clippass/shared'
+import { ARTISTS, type Asset, type AuditVerdict, type Decision, type License, type Mood, type PlannerPick } from '@clippass/shared'
 import { makePlan, type Slot } from './plan'
 import { pick } from './pick'
 import { decide } from './decide'
 import { paidFetch } from './paidFetch'
 import { runLoop, type ModelAgent } from './client'
 import { finishRefusal, laneOf, openCandidates, outcomeLine, plannerPrompt, plannerTools, type PlannerState } from './planner'
-import type { Auditor, AuditCtx } from './auditor'
+import type { Auditor } from './auditor'
 
-/** What one purchase attempt came to. `reason` is the code's reason, as logged; `price` the quoted price, 0 without a quote. */
-export type Outcome = { kind: 'paid' | 'skip' | 'refused' | 'failed'; reason: string; price: bigint }
+/**
+ * What one purchase attempt came to. `reason` is the code's reason, as logged; for a veto, the Auditor's own reason.
+ * `price` is the quoted price, 0 without a quote.
+ */
+export type Outcome = { kind: 'paid' | 'skip' | 'veto' | 'refused' | 'failed'; reason: string; price: bigint }
 
 export type NoirPort = {
   checkPayment: NoirAgentClient['checkPayment']
@@ -30,7 +33,7 @@ export async function runAgent(p: {
   delayMs?: number
   /** Optional model agent that chooses each asset to buy; the rules fill whatever it leaves. */
   planner?: ModelAgent
-  /** Optional model that explains, in words, why the agent passed on or was refused a quote. Display only. */
+  /** Optional model agent that reviews each quote before the code checks and the card, and can veto it. It can only block. */
   auditor?: Auditor
   /** Called as each license is paid, before the reel finishes. */
   onLicense?: (l: License) => void
@@ -43,10 +46,6 @@ export async function runAgent(p: {
   let spent = 0n
   let stopped = null as string | null // a refusal for the whole card, not one asset, ends the reel
 
-  /** The Auditor's note for a quote the agent will not pay; an auditor that rejects, or none, means no note. */
-  const audit = async (ctx: AuditCtx): Promise<{ note?: string }> => {
-    try { const note = await p.auditor?.(ctx); return note ? { note } : {} } catch { return {} }
-  }
 
   /** One purchase attempt, logged as it goes. With `pick`, the Planner chose it and every decision says so. */
   async function attempt(asset: Asset, why: string, pick?: PlannerPick): Promise<Outcome> {
@@ -54,16 +53,24 @@ export async function runAgent(p: {
     const at = { assetId: asset.id, assetType: asset.type, title: asset.title, ...(pick && { pick }) }
     let price = 0n
     let payee = ''
+    let audited: { audit?: AuditVerdict } = {} // the Auditor's verdict rides on every decision logged after it
     try {
       const result = await paidFetch(`${p.baseUrl}/api/assets/${asset.id}`, async (q) => {
         price = BigInt(q.price)
         payee = q.merchant
+        // quote → Auditor → decide.ts → card → pay: the Auditor sees an overcharge before decide.ts would skip it, and can only block
+        const verdict = p.auditor && await p.auditor({ assetId: asset.id, title: asset.title, quoted: fromStroops(price), payee, budgetLeft: fromStroops(p.budget - spent) }).catch(() => null)
+        if (verdict) audited = { audit: verdict }
+        if (verdict?.verdict === 'veto') {
+          log({ action: 'skip', ...at, price: q.price, reason: 'vetoed by the Auditor', ...audited })
+          outcome = { kind: 'veto', reason: verdict.reason, price }
+          return null
+        }
         const d = decide(asset, price, p.budget - spent)
-        const ctx = { title: asset.title, type: asset.type, listed: fromStroops(asset.price), quoted: fromStroops(price) }
-        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason, ...await audit({ ...ctx, reason: d.reason }) }); outcome = { kind: 'skip', reason: d.reason, price }; return null }
+        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason, ...audited }); outcome = { kind: 'skip', reason: d.reason, price }; return null }
         const check = await p.noir.checkPayment({ deviceHash: p.deviceHash, agent: p.agent.publicKey, asset: q.asset, amount: price })
         if (!check.ok) {
-          log({ action: 'refused', ...at, price: q.price, reason: check.reason, ...await audit({ ...ctx, reason: check.reason }) })
+          log({ action: 'refused', ...at, price: q.price, reason: check.reason, ...audited })
           refusals.push(`${asset.title} (${asset.type}, ${check.reason})`)
           outcome = { kind: 'refused', reason: check.reason, price }
           if (check.reason !== 'over_limit') stopped = check.reason // over_limit is this asset's price; the rest are the card's
@@ -86,17 +93,17 @@ export async function runAgent(p: {
         }
         licenses.push(license)
         p.onLicense?.(license)
-        log({ action: 'paid', ...at, price: price.toString(), reason: decision, hash: result.hash })
+        log({ action: 'paid', ...at, price: price.toString(), reason: decision, hash: result.hash, ...audited })
         outcome = { kind: 'paid', reason: decision, price }
       } else if (result.status === 'rejected') {
         const reason = `merchant rejected proof: ${result.reason}`
-        log({ action: 'failed', ...at, price: price.toString(), reason, hash: result.hash })
+        log({ action: 'failed', ...at, price: price.toString(), reason, hash: result.hash, ...audited })
         outcome = { kind: 'failed', reason, price }
       }
     } catch (e) {
       if (!(e instanceof NoirContractError)) throw e
       const reason = `Noir contract error: ${e.errorName}`
-      log({ action: 'failed', ...at, price: price.toString(), reason })
+      log({ action: 'failed', ...at, price: price.toString(), reason, ...audited })
       outcome = { kind: 'failed', reason, price }
     }
     return outcome
@@ -109,7 +116,8 @@ export async function runAgent(p: {
         const picked = pick(slot, tried)
         if (!picked) { if (first) log({ action: 'skip', assetType: slot.type, reason: `no unused ${slot.type} left` }); break }
         tried.add(picked.asset.id)
-        if ((await attempt(picked.asset, picked.why)).kind !== 'skip') break
+        const { kind } = await attempt(picked.asset, picked.why)
+        if (kind !== 'skip' && kind !== 'veto') break // the agent itself passed on the quote, so the lane's next asset is worth a try
       }
       if (stopped) break
     }

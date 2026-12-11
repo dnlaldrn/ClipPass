@@ -1,6 +1,7 @@
 import { NoirContractError, type NoirSigner } from '@noirx402/agent-sdk'
 import { DEMO_SCRIPT, POLICY_MAX, assetById, type Decision, type Mood } from '@clippass/shared'
-import { makePlan, pick, runAgent, paidFetch, type Auditor, type AuditCtx, type ModelAgent, type NoirPort } from './index'
+import { llmAuditor, makePlan, pick, runAgent, paidFetch, type Auditor, type ModelAgent, type NoirPort, type QuoteFacts } from './index'
+import type { AuditVerdict } from '@clippass/shared'
 import { fakeModel, type FakeReply } from './fakeModel'
 
 const signer: NoirSigner = { publicKey: 'GAGENT', signTransaction: async () => '' }
@@ -194,32 +195,57 @@ describe('plan row names the planner', () => {
   })
 })
 
-describe('auditor', () => {
+describe('Auditor agent', () => {
   const overcharge = () => fakeMerchant({ overcharge: { 'b-market': 1_800_000n } })
+  const A_CFG = { key: 'k', model: 'a-model', baseUrl: 'http://m' }
+  const verdict = (v: 'approve' | 'veto', reason: string): AuditVerdict => ({ model: 'a-model', verdict: v, reason })
+  /** Vetoes the named assets, approves the rest, and records every quote it was shown. */
+  const auditor = (veto: string[] = [], seen: QuoteFacts[] = []): Auditor => async (q) => {
+    seen.push(q)
+    return veto.includes(q.assetId) ? verdict('veto', `quoted ${q.quoted} is above the listing`) : verdict('approve', 'matches the catalog')
+  }
 
-  test('explains the skip and the card refusal, and is never asked about a paid asset', async () => {
-    const asked: AuditCtx[] = []
-    const auditor: Auditor = async (ctx) => { asked.push(ctx); return `m: about ${ctx.title}` }
-    const { log, result } = await run(25_000_000n, overcharge(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, auditor)
-    expect(log.find((d) => d.action === 'skip' && d.assetId === 'b-market')).toMatchObject({ note: 'm: about Night Market Lights' })
-    expect(log.find((d) => d.action === 'refused' && d.assetId === 'x-crown')).toMatchObject({ note: 'm: about Neon Crown (exclusive rights)' })
-    expect(asked).toContainEqual({ title: 'Night Market Lights', type: 'broll', listed: '0.12', quoted: '0.18', reason: 'quote 0.18 above listed 0.12 XLM' })
-    expect(asked).toContainEqual({ title: 'Neon Crown (exclusive rights)', type: 'exclusive', listed: '2', quoted: '2', reason: 'over_limit' })
-    const paidTitles = result.licenses.map((l) => l.title)
-    expect(asked.some((c) => paidTitles.includes(c.title))).toBe(false)
-    expect(log.filter((d) => d.action === 'paid').every((d) => d.note === undefined)).toBe(true)
+  test("a veto skips the overcharge before decide.ts and the lane's next asset is bought", async () => {
+    const seen: QuoteFacts[] = []
+    const { log, result } = await run(25_000_000n, overcharge(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, auditor(['b-market'], seen))
+    expect(log.find((d) => d.assetId === 'b-market')).toMatchObject({
+      action: 'skip', reason: 'vetoed by the Auditor', audit: { model: 'a-model', verdict: 'veto', reason: 'quoted 0.18 is above the listing' },
+    })
+    expect(ids(result)).toEqual(['m-lofi', 'b-food', 's-sizzle'])
+    expect(seen.find((q) => q.assetId === 'b-market')).toEqual({ assetId: 'b-market', title: 'Night Market Lights', quoted: '0.18', payee: 'G-lantern', budgetLeft: '2.32' })
+  })
+
+  test('an approve for an overcharge is still skipped by decide.ts', async () => {
+    const base = await run(25_000_000n, overcharge())
+    const r = await run(25_000_000n, overcharge(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, auditor())
+    expect(r.result.licenses).toEqual(base.result.licenses)
+    expect(r.authorized).toEqual(base.authorized)
+    expect(r.log.find((d) => d.assetId === 'b-market')).toMatchObject({ action: 'skip', reason: 'quote 0.18 above listed 0.12 XLM', audit: { verdict: 'approve' } })
+  })
+
+  test('an approve for the exclusive is still refused by the card', async () => {
+    const { log } = await run(25_000_000n, fakeMerchant(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, auditor())
+    expect(log.find((d) => d.assetId === 'x-crown')).toMatchObject({ action: 'refused', reason: 'over_limit', audit: { verdict: 'approve' } })
   })
 
   test.each([
-    ['rejects', async () => { throw new Error('boom') }],
-    ['returns nothing', async () => null],
-  ])('an auditor that %s changes nothing about what is bought', async (_name, auditor) => {
+    ['returns null', async () => null],
+    ['is a dead model', llmAuditor({ cfg: A_CFG, fetch: fakeModel(() => ({ status: 500 })).fetch }, {})],
+    ['sends garbage', llmAuditor({ cfg: A_CFG, fetch: fakeModel(() => ({ tool: 'approve', args: '{nope' })).fetch }, {})],
+    ['looks things up forever', llmAuditor({ cfg: A_CFG, fetch: fakeModel(() => ({ tool: 'lookup', args: { assetId: 'b-market' } })).fetch }, {})],
+  ])('an Auditor that %s changes nothing', async (_name, a) => {
     const base = await run(25_000_000n, overcharge())
-    const withAuditor = await run(25_000_000n, overcharge(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, auditor as Auditor)
-    expect(withAuditor.result).toEqual(base.result)
-    expect(withAuditor.authorized).toEqual(base.authorized)
-    expect(withAuditor.log.some((d) => d.note !== undefined)).toBe(false)
-    expect(withAuditor.log.map((d) => d.reason)).toEqual(base.log.map((d) => d.reason))
+    const r = await run(25_000_000n, overcharge(), fakeNoir(), DEMO_SCRIPT, 'chill', undefined, a as Auditor)
+    expect(r.result).toEqual(base.result)
+    expect(r.authorized).toEqual(base.authorized)
+    expect(r.log.map((d) => d.reason)).toEqual(base.log.map((d) => d.reason))
+    expect(r.log.some((d) => d.audit)).toBe(false)
+  })
+
+  test('the Planner sees the veto', async () => {
+    const { model, result } = await plannerRun([buy('m-lofi'), buy('b-market'), buy('b-food'), buy('s-sizzle'), finishCall], { merchant: overcharge(), auditor: auditor(['b-market']) })
+    expect(model.prompts[2]).toContain('b-market: vetoed by the Auditor: quoted 0.18 is above the listing')
+    expect(ids(result)).toEqual(['m-lofi', 'b-food', 's-sizzle'])
   })
 })
 

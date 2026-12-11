@@ -1,34 +1,54 @@
-import type { AssetType } from '@clippass/shared'
-import { askTool, type AgentConfig } from './client'
+import { fromStroops } from '@noirx402/agent-sdk'
+import { ARTISTS, ASSETS, assetById, type ArtistId, type AuditVerdict } from '@clippass/shared'
+import { runLoop, type ModelAgent } from './client'
 
-/** What the Auditor is shown about one quote the agent did not pay. Prices are XLM strings. */
-export type AuditCtx = { title: string; type: AssetType; listed: string; quoted: string; reason: string }
-/** Never rejects. Null means no note. */
-export type Auditor = (ctx: AuditCtx) => Promise<string | null>
+/** One quote, as the Auditor is shown it before any payment. Prices are XLM strings; the catalog listing is not included. */
+export type QuoteFacts = { assetId: string; title: string; quoted: string; payee: string; budgetLeft: string }
+/** Never rejects. Null means no verdict, and the rules decide alone. */
+export type Auditor = (q: QuoteFacts) => Promise<AuditVerdict | null>
 
-const MAX_CHARS = 200
+const MAX_REASON = 200
 
 /**
- * The Auditor agent: one plain sentence on why the agent passed on a quote. It runs only after the code has already
- * decided not to pay, and its text is only ever shown, so it cannot change what is bought.
+ * The Auditor agent: reviews each quote before the code checks and the card, looking things up in the catalog, then approves or vetoes.
+ * It can only block. An approve still has to pass decide.ts and the card.
  */
-export function llmAuditor(cfg: AgentConfig, o: { timeoutMs?: number; fetch?: typeof fetch } = {}): Auditor {
-  return async (ctx) => {
-    const prompt = [
-      'A shopping agent just passed on a stock-media quote. In one plain sentence of at most 25 words, say why, using only these facts.',
-      `Asset: ${ctx.title} (${ctx.type}). Listed price: ${ctx.listed} XLM. Quoted price: ${ctx.quoted} XLM. Decision: ${ctx.reason}.`,
+export function llmAuditor(agent: ModelAgent, payees: Partial<Record<ArtistId, string>>): Auditor {
+  return async (q) => {
+    const history: string[] = []
+    let verdict: AuditVerdict | null = null
+    const prompt = () => [
+      'You audit a stock-media payment before a shopping agent pays it. Look up the quoted asset in the catalog, then approve the payment or veto it with a short reason. Veto a quote that does not match the catalog.',
+      `Quote: ${q.title} (${q.assetId}), ${q.quoted} XLM, payable to ${q.payee}. Budget left: ${q.budgetLeft} XLM.`,
+      'What you found so far:',
+      ...(history.length ? history.map((h) => `- ${h}`) : ['- nothing yet']),
     ].join('\n')
+    const reason = { type: 'string', description: `At most ${MAX_REASON} characters.` }
+    const tools = () => [
+      { name: 'lookup', description: 'Read one asset’s catalog entry.', schema: { type: 'object', properties: { assetId: { type: 'string', enum: ASSETS.map((a) => a.id) } }, required: ['assetId'] } },
+      { name: 'approve', description: 'Let the payment go ahead.', schema: { type: 'object', properties: { reason }, required: ['reason'] } },
+      { name: 'veto', description: 'Block the payment.', schema: { type: 'object', properties: { reason }, required: ['reason'] } },
+    ]
     try {
-      const { out: raw, model } = await askTool({
-        cfg, prompt, timeoutMs: o.timeoutMs ?? 8_000, fetch: o.fetch,
-        tool: { name: 'explain', description: 'Record the one-sentence explanation.', schema: { type: 'object', properties: { sentence: { type: 'string' } }, required: ['sentence'] } },
+      await runLoop({
+        name: 'Auditor', agent, maxSteps: 4, totalMs: 20_000, prompt, tools,
+        act: async ({ name, args }, model) => {
+          if (name === 'lookup') {
+            const a = assetById(String(args.assetId))
+            history.push(a
+              ? `${a.id}: listed ${fromStroops(a.price)} XLM, artist ${ARTISTS[a.artist].name}, account ${payees[a.artist] ?? 'unknown'}`
+              : `${String(args.assetId).slice(0, 20)}: no such asset`)
+            return false
+          }
+          const text = typeof args.reason === 'string' ? args.reason.trim() : ''
+          if (!text || text.length > MAX_REASON) { history.push(`${name} refused: the reason must be 1 to ${MAX_REASON} characters`); return false }
+          verdict = { model, verdict: name === 'veto' ? 'veto' : 'approve', reason: text }
+          return true
+        },
       })
-      const out = raw as { sentence?: unknown } | null
-      const s = typeof out?.sentence === 'string' ? out.sentence.trim() : ''
-      return s && s.length <= MAX_CHARS ? `${model}: ${s}` : null
     } catch (e) {
-      console.warn(`auditor skipped: ${e instanceof Error ? e.message : String(e)}`)
-      return null
+      console.warn(`auditor stopped: ${e instanceof Error ? e.message : String(e)}`)
     }
+    return verdict
   }
 }

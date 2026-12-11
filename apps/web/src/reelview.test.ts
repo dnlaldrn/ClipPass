@@ -97,16 +97,6 @@ test('the error boundary replaces a crashed page with a way home', () => {
 })
 
 describe('model-written text', () => {
-  const skip = { at: '2026-11-07', action: 'skip' as const, assetId: 'b-market', assetType: 'broll' as const, title: 'Night Market Lights', price: '1800000', reason: 'quote 0.18 above listed 0.12 XLM' }
-  const withNote = (note: string): JobView => ({ ...SAMPLE_JOB, trace: [...SAMPLE_JOB.trace.slice(0, -1), { ...skip, note }, SAMPLE_JOB.trace.at(-1)!] })
-
-  test('an Auditor note shows under its decision and the caught banner still finds the skip', () => {
-    const html = view(withNote('m: Quoted 0.18 against 0.12.'))
-    expect(html).toContain('m: Quoted 0.18 against 0.12.')
-    expect(html).toContain('Caught by the agent.')
-    expect(html).toContain('model-written')
-  })
-
   test('AGENT WORKING goes away once the done line is shown, while the Scribe may still be running', () => {
     const running = (trace: JobView['trace']): JobView => ({ ...SAMPLE_JOB, status: 'running', trace })
     expect(view(running(SAMPLE_JOB.trace.slice(0, -1)))).toContain('AGENT WORKING')
@@ -120,16 +110,16 @@ describe('model-written text', () => {
 
   test('model text is escaped, never markup', () => {
     const bad = '<img src=x onerror=alert(1)>'
-    const html = view({ ...withNote(bad), recap: bad })
+    const html = view({ ...SAMPLE_JOB, recap: bad })
     expect(html).not.toContain('<img src=x')
     expect(html).toContain('&lt;img src=x')
   })
 
-  test('the receipt carries neither a note nor the recap', () => {
-    const job = { ...withNote('m: NOTE-TEXT'), recap: 'm: RECAP-TEXT' }
+  test('the receipt carries no model text', () => {
+    const job = { ...SAMPLE_JOB, recap: 'm: RECAP-TEXT' }
     const html = renderToStaticMarkup(createElement(Receipt, { job, backHref: '/r' }))
-    expect(html).not.toMatch(/NOTE-TEXT|RECAP-TEXT/)
-    expect(receiptJson(job)).not.toMatch(/NOTE-TEXT|RECAP-TEXT/)
+    expect(html).not.toMatch(/RECAP-TEXT/)
+    expect(receiptJson(job)).not.toMatch(/RECAP-TEXT/)
   })
 })
 

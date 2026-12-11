@@ -98,7 +98,6 @@ export function ReelView({ job, balances, payout, owner, finished = false, recei
               : d.action === 'refused' ? <p className="why refusal-reason"><PencilMark><Edge>{d.reason}</Edge></PencilMark></p>
               : d.action === 'done' ? <div className="trace-result">{d.reason.split('\n').map((line, n) => <p key={n}>{line}</p>)}{job.recap && <p className="model-note"><span className="model-tag">model-written</span> {job.recap}</p>}</div>
               : <p className="why">{d.action === 'paid' ? d.reason.replace(/; [\d.]+ XLM within budget and card policy$/, '') : d.reason}</p>}
-            {d.note && <p className="why model-note"><span className="model-tag">model-written</span> {d.note}</p>}
             {d.hash && <Hash hash={d.hash} />}
           </li>)}{working && <li className="line working" role="status"><span className="timeline-icon"><Icon name="pick" /></span><Edge>AGENT WORKING</Edge></li>}</ol>
         </>}

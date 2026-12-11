@@ -1,35 +1,43 @@
-import { llmAuditor, type AgentConfig, type AuditCtx } from './index'
+import { llmAuditor, type QuoteFacts } from './auditor'
+import { fakeModel, type FakeReply } from './fakeModel'
 
-const cfg: AgentConfig = { key: 'k', model: 'm', baseUrl: 'http://router/v1' }
-const ctx: AuditCtx = { title: 'Night Market Lights', type: 'broll', listed: '0.12', quoted: '0.18', reason: 'quote 0.18 above listed 0.12 XLM' }
-const reply = (args: unknown) => (async () =>
-  new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name: 'explain', arguments: JSON.stringify(args) } }] } }] }))) as unknown as typeof fetch
-const audit = (fetch: typeof globalThis.fetch, timeoutMs?: number) => llmAuditor(cfg, { fetch, timeoutMs })(ctx)
+const cfg = { key: 'k', model: 'a-model', baseUrl: 'http://m' }
+const Q: QuoteFacts = { assetId: 'b-market', title: 'Night Market Lights', quoted: '0.18', payee: 'G-LANTERN', budgetLeft: '2.32' }
+const lookup: FakeReply = { tool: 'lookup', args: { assetId: 'b-market' } }
+/** One Auditor run on the Night Market quote: the scripted replies, then a dead model. */
+async function audit(replies: FakeReply[], o: { routedVia?: string } = {}) {
+  const model = fakeModel((_p, i) => replies[i] ?? { status: 500 }, o)
+  const v = await llmAuditor({ cfg, fetch: model.fetch }, { lantern: 'G-LANTERN' })(Q)
+  return { v, model }
+}
 
-test('a good sentence comes back labelled with the model', async () => {
-  expect(await audit(reply({ sentence: 'Quoted 0.18 against a 0.12 listing, so it passed.' }))).toBe('m: Quoted 0.18 against a 0.12 listing, so it passed.')
+test('lookup returns listed price, artist and account', async () => {
+  const { model } = await audit([lookup, { tool: 'veto', args: { reason: 'Too high.' } }])
+  expect(model.prompts[1]).toContain('b-market: listed 0.12 XLM, artist Paper Lantern Films, account G-LANTERN')
 })
 
-test('the prompt carries the asset, both prices and the reason', async () => {
-  const seen: any[] = []
-  const fetch = (async (_u: string, init?: RequestInit) => { seen.push(JSON.parse(String(init?.body))); return reply({ sentence: 'x' })('http://router/v1/chat/completions') }) as unknown as typeof globalThis.fetch
-  await audit(fetch)
-  const prompt = seen[0].messages[0].content
-  for (const part of ['Night Market Lights', '0.12', '0.18', 'quote 0.18 above listed']) expect(prompt).toContain(part)
+test('veto and approve come back labelled with the routed model', async () => {
+  const veto = await audit([lookup, { tool: 'veto', args: { reason: 'Quoted 0.18 against a 0.12 listing.' } }], { routedVia: 'openrouter/nvidia/nemotron-x' })
+  expect(veto.v).toEqual({ model: 'nvidia/nemotron-x', verdict: 'veto', reason: 'Quoted 0.18 against a 0.12 listing.' })
+  expect((await audit([{ tool: 'approve', args: { reason: 'Matches.' } }])).v).toEqual({ model: 'a-model', verdict: 'approve', reason: 'Matches.' })
 })
 
-test.each([
-  ['an error reply', (async () => new Response('no', { status: 500 })) as unknown as typeof fetch],
-  ['an empty sentence', reply({ sentence: '   ' })],
-  ['a sentence over 200 characters', reply({ sentence: 'x'.repeat(201) })],
-  ['a reply with the wrong shape', reply({ other: 1 })],
-  ['an endpoint that never answers', ((_u: string, init?: RequestInit) =>
-    new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))) as unknown as typeof fetch],
-])('%s gives null, never a throw', async (_name, fetch) => {
-  expect(await audit(fetch, 20)).toBeNull()
+test('a reason over 200 characters is refused, then a good one is taken', async () => {
+  const { v, model } = await audit([{ tool: 'veto', args: { reason: 'x'.repeat(201) } }, { tool: 'veto', args: { reason: 'Too high.' } }])
+  expect(v).toMatchObject({ verdict: 'veto', reason: 'Too high.' })
+  expect(model.prompts[1]).toContain('veto refused')
 })
 
-test('the label names the model the router actually used', async () => {
-  const fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name: 'explain', arguments: JSON.stringify({ sentence: 'ok' }) } }] } }] }), { headers: { 'x-routed-via': 'groq/other-model' } })) as unknown as typeof globalThis.fetch
-  expect(await audit(fetch)).toMatch(/^other-model: /)
+test('the prompt carries the quote and budget but not the listing or the cap', async () => {
+  const { model } = await audit([{ tool: 'approve', args: { reason: 'ok' } }])
+  for (const part of ['Night Market Lights', 'b-market', '0.18 XLM', 'G-LANTERN', '2.32 XLM']) expect(model.prompts[0]).toContain(part)
+  expect(model.prompts[0]).not.toMatch(/listed|0\.12/)
+  expect(model.prompts[0]).not.toMatch(/\bcap\b|limit|per[- ]payment/i)
+})
+
+test('step cap or dead model returns null', async () => {
+  const capped = await audit([lookup, lookup, lookup, lookup, { tool: 'approve', args: { reason: 'late' } }])
+  expect(capped.v).toBeNull()
+  expect(capped.model.bodies).toHaveLength(4)
+  expect((await audit([])).v).toBeNull()
 })

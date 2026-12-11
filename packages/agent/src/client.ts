@@ -58,33 +58,6 @@ async function chat(cfg: AgentConfig, extra: object, prompt: string, signal: Abo
   return { message: body.choices?.[0]?.message ?? {}, model: via ? via.slice(via.indexOf('/') + 1) : cfg.model, tokens } // 'groq/openai/gpt-oss-120b' → 'openai/gpt-oss-120b'
 }
 
-/**
- * Asks a model for one structured answer through an OpenAI-style chat endpoint.
- * First a forced tool call; a route that ignores tools, or answers 400 to it, gets one more request asking for the same JSON as text.
- * Returns the parsed object for the caller to validate, with the model the router says it ran.
- */
-export async function askTool(o: {
-  cfg: AgentConfig
-  prompt: string
-  tool: { name: string; description: string; schema: object }
-  timeoutMs: number
-  fetch?: typeof fetch
-}): Promise<{ out: unknown; model: string }> {
-  const doFetch = o.fetch ?? fetch
-  const signal = AbortSignal.timeout(o.timeoutMs) // one deadline for both requests
-  // a malformed forced tool call comes back as a 400 (Groq: tool_use_failed); ask once more in plain text. Other statuses are not retried.
-  const first = await chat(o.cfg, {
-    tools: [{ type: 'function', function: { name: o.tool.name, description: o.tool.description, parameters: o.tool.schema } }],
-    tool_choice: { type: 'function', function: { name: o.tool.name } },
-  }, o.prompt, signal, doFetch).catch((e: { status?: number }) => { if (e.status === 400) return null; throw e })
-  const args = first?.message.tool_calls?.[0]?.function?.arguments
-  if (first && args && typeof args === 'object') return { out: args, model: first.model }
-  if (first && typeof args === 'string' && args.trim()) return { out: parse(args), model: first.model }
-
-  const second = await chat(o.cfg, {}, `${o.prompt}\n\nAnswer with only a JSON object matching this JSON schema, nothing else:\n${JSON.stringify(o.tool.schema)}`, signal, doFetch)
-  return { out: parse(second.message.content ?? ''), model: second.model }
-}
-
 export type LoopTool = { name: string; description: string; schema: object }
 /** How a loop ended: the model called a finishing tool the caller accepted, or it ran out of steps or time, or a request failed. */
 export type LoopEnd = 'finished' | 'step_cap' | 'deadline' | 'error'

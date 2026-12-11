@@ -177,10 +177,12 @@ describe('scribe', () => {
   })
 })
 
-test('an auditor given to runJob explains the merchant’s overcharge on the job trace', async () => {
+test('an auditor given to runJob vetoes the merchant’s overcharge on the job trace', async () => {
   const s = await setup()
-  const auditor: Auditor = async (ctx) => `m: ${ctx.title} quoted ${ctx.quoted}`
+  const auditor: Auditor = async (q) => (q.assetId === 'b-market' ? { model: 'm', verdict: 'veto', reason: `quoted ${q.quoted}` } : null)
   await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, auditor })
   s.close()
-  expect(s.jobs.get('j1')!.trace.find((d) => d.assetId === 'b-market')).toMatchObject({ action: 'skip', note: 'm: Night Market Lights quoted 0.18' })
+  expect(s.jobs.get('j1')!.trace.find((d) => d.assetId === 'b-market')).toMatchObject({
+    action: 'skip', reason: 'vetoed by the Auditor', audit: { model: 'm', verdict: 'veto', reason: 'quoted 0.18' },
+  })
 })

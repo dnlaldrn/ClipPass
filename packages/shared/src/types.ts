@@ -70,8 +70,6 @@ export type Decision = {
   title?: string
   price?: string
   reason: string
-  /** Auditor's model-written sentence about a skip or refusal, `<model>: <text>`. Display only; never part of `reason`. */
-  note?: string
   /** On the plan row: the model that tagged any slot. Absent when the rules planned. */
   planner?: string
   /** The Planner's pick of this asset. Absent when the rules picked it. */

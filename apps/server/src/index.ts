@@ -56,7 +56,7 @@ const plannerCfg = agentConfig('PLANNER', process.env)
 const auditorCfg = agentConfig('AUDITOR', process.env)
 const scribeCfg = agentConfig('SCRIBE', process.env)
 const planner = plannerCfg ? { cfg: plannerCfg } : undefined
-const auditor = auditorCfg ? llmAuditor(auditorCfg) : undefined
+const auditor = auditorCfg ? llmAuditor({ cfg: auditorCfg }, artistPayees) : undefined
 // The Scribe's tools: read a license back from Horizon, and one artist's claim with that artist's key.
 // clearBalances is reassigned when the claim router mounts, so it is looked up at claim time.
 const scribe = scribeCfg ? llmScribe({ cfg: scribeCfg }, {

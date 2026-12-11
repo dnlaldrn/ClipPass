@@ -21,8 +21,9 @@ if (p) {
 
 const a = agentConfig('AUDITOR', process.env)
 if (a) {
-  const note = await llmAuditor(a)({ title: 'Night Market Lights', type: 'broll', listed: '0.12', quoted: '0.18', reason: 'quote 0.18 above listed 0.12 XLM' })
-  show('Auditor', a.model, note !== null, note ?? '')
+  // the demo's overcharged quote; the Auditor should look it up and veto it
+  const v = await llmAuditor({ cfg: a }, { lantern: 'G-LANTERN' })({ assetId: 'b-market', title: 'Night Market Lights', quoted: '0.18', payee: 'G-LANTERN', budgetLeft: '2.32' })
+  show('Auditor', a.model, v !== null, v ? `${v.verdict}: ${v.reason}` : '')
 } else show('Auditor', undefined, false)
 
 const s = agentConfig('SCRIBE', process.env)
