@@ -2,7 +2,7 @@
 export type FakeReply =
   | { tool: string; args: object | string; extra?: { tool: string; args: object }[] }
   | { text: string }
-  | { status: number; code?: string; headers?: Record<string, string> }
+  | { status: number; code?: string; headers?: Record<string, string>; body?: object }
   | 'hang'
 
 /** Answers each request with `script(prompt, callIndex)`; a script that throws plays a network error. */
@@ -15,7 +15,7 @@ export function fakeModel(script: (prompt: string, call: number) => FakeReply, o
     prompts.push(body.messages[0].content)
     const r = script(body.messages[0].content, prompts.length - 1)
     if (r === 'hang') return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
-    if ('status' in r) return new Response(JSON.stringify({ error: { code: r.code } }), { status: r.status, headers: r.headers })
+    if ('status' in r) return new Response(JSON.stringify(r.body ?? { error: { code: r.code } }), { status: r.status, headers: r.headers })
     const message = 'text' in r ? { content: r.text } : {
       content: null,
       tool_calls: [r, ...(r.extra ?? [])].map((c) => ({ type: 'function', function: { name: c.tool, arguments: typeof c.args === 'string' ? c.args : JSON.stringify(c.args) } })),

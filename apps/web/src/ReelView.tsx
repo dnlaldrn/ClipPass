@@ -129,7 +129,7 @@ export function ReelView({ job, balances, payout, owner, finished = false, recei
           return <li key={a.id}><Identicon address={a.address} /><span className="payout-name">{a.name}<span className="payout-amount">{xlm(p?.amount ?? a.pending)} XLM</span></span>{p && <Hash hash={p.hash} />}</li>
         })}</ul>}
         {!balances && payouts && <ul className="payouts">{payouts.map(p => <li key={p.hash}><span>{p.name}: {xlm(p.amount)} XLM</span><Hash hash={p.hash} /></li>)}</ul>}
-        {!scribePaidAll(job) && <button onClick={payout.onClaim} disabled={payout.claiming}>{payout.claiming ? 'Paying out…' : 'Pay out artists'}</button>}
+        {!scribePaidAll(job) && !(job.agents?.scribe && job.status !== 'done') && <button onClick={payout.onClaim} disabled={payout.claiming}>{payout.claiming ? 'Paying out…' : 'Pay out artists'}</button>}
         {payout.error && <p className="error" role="alert">{payout.error}</p>}
       </div>}{owner}</aside>
     </div>

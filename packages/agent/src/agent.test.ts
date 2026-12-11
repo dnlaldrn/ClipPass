@@ -292,6 +292,12 @@ describe('Planner agent', () => {
     expect(ids(result)).toEqual(['m-lofi', 'b-glass', 's-rain'])
   })
 
+  test('a lane paid for once is not paid again when the merchant rejects the proof', async () => {
+    const noir = fakeNoir()
+    await plannerRun([buy('m-lofi'), buy('m-drift'), buy('b-glass'), buy('b-market'), buy('s-rain'), buy('s-sizzle')], { merchant: fakeMerchant({ notFound: true }), noir })
+    expect(noir.authorized).toHaveLength(3)
+  })
+
   test('finish is refused while an affordable lane is open', async () => {
     const { model, result } = await plannerRun([finishCall, buy('m-lofi'), buy('b-glass'), buy('s-rain'), finishCall])
     expect(model.prompts[1]).toContain('finish refused: lanes still open: music, broll, sfx')

@@ -5,7 +5,7 @@ import { pick } from './pick'
 import { decide } from './decide'
 import { paidFetch } from './paidFetch'
 import { runLoop, type ModelAgent } from './client'
-import { finishRefusal, laneOf, openCandidates, outcomeLine, plannerPrompt, plannerTools, type PlannerState } from './planner'
+import { finishRefusal, laneOf, openCandidates, outcomeLine, plannerPrompt, plannerTools, type Lane, type PlannerState } from './planner'
 import type { Auditor } from './auditor'
 
 /**
@@ -43,6 +43,7 @@ export async function runAgent(p: {
   const licenses: License[] = []
   const refusals: string[] = []
   const tried = new Set<string>() // paid or not, an asset is tried once per reel
+  const paidLanes = new Set<Lane>() // a lane is filled once money moves, even if the merchant then rejects the proof
   let spent = 0n
   let stopped = null as string | null // a refusal for the whole card, not one asset, ends the reel
 
@@ -78,6 +79,7 @@ export async function runAgent(p: {
         }
         const { hash } = await p.noir.authorizePayment({ agent: p.agent, deviceHash: p.deviceHash, merchant: q.merchant, asset: q.asset, amount: price })
         spent += price
+        paidLanes.add(laneOf(asset.type))
         return hash
       }, { fetch: p.fetch, delayMs: p.delayMs })
 
@@ -129,7 +131,7 @@ export async function runAgent(p: {
   } else {
     log({ action: 'plan', planner: p.planner.cfg.model, reason: `budget ${fromStroops(p.budget)} XLM; the Planner chooses each asset for music, b-roll and sfx` })
     const history: string[] = []
-    const filled = () => new Set(licenses.map((l) => laneOf(l.assetType)))
+    const filled = () => paidLanes
     const state = (): PlannerState => ({ script: p.script, mood: p.mood, budgetLeft: p.budget - spent, filled: filled(), tried, history })
     const loop = await runLoop({
       name: 'Planner', agent: p.planner, maxSteps: 10, stepMs: 30_000,

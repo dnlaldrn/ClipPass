@@ -46,9 +46,14 @@ async function chat(cfg: AgentConfig, extra: object, prompt: string, signal: Abo
   }
   if (!res.ok) {
     // the provider's short error code (e.g. tool_use_failed) says why; the body itself can echo the prompt, so only the code is kept
-    const raw = await res.json().then((b: { error?: { code?: unknown } }) => b?.error?.code, () => undefined)
+    const error = await res.json().then((b: { error?: { code?: unknown; metadata?: { headers?: Record<string, unknown> } } }) => b?.error, () => undefined)
+    const raw = error?.code
     const code = typeof raw === 'string' && /^[a-z_]{1,40}$/i.test(raw) ? raw : undefined
-    throw Object.assign(new Error(`model request failed (http ${res.status}${code ? ': ' + code : ''})`), { status: res.status, code, headers: res.headers })
+    // OpenRouter's free daily quota sends its reset in the error body, not as a header, so a 429 hours from reset still gives up at once
+    const headers = new Headers(res.headers)
+    const reset = error?.metadata?.headers?.['X-RateLimit-Reset']
+    if (!headers.has('x-ratelimit-reset') && (typeof reset === 'string' || typeof reset === 'number')) headers.set('x-ratelimit-reset', String(reset))
+    throw Object.assign(new Error(`model request failed (http ${res.status}${code ? ': ' + code : ''})`), { status: res.status, code, headers })
   }
   const via = res.headers.get('x-routed-via') ?? ''
   if (BANNED_ROUTE.test(via)) throw new Error('model request failed (the router used a model that is not allowed)')

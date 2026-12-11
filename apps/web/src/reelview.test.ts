@@ -194,6 +194,12 @@ describe('agent steps', () => {
     expect(view(job(), { payout })).toContain('Pay out artists')
   })
 
+  test('the Pay out button waits while the Scribe may still be claiming', () => {
+    const scribing = job({ status: 'running' }) // the done line is in, the status has not flipped yet
+    expect(view(scribing, { payout })).not.toContain('Pay out artists')
+    expect(view({ ...scribing, agents: { planner: P, auditor: A, scribe: null } }, { payout })).toContain('Pay out artists')
+  })
+
   test('the legend lists each agent’s model or off, and is absent on the sample', () => {
     const html = view(job({ agents: { planner: P, auditor: null, scribe: S } }))
     expect(html).toContain('agent-legend')

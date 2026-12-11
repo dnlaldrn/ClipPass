@@ -20,6 +20,20 @@ function problem(root: string, target: string): string | null {
   return text.trim() ? null : `${target}: line is empty`
 }
 
+test('every line link in a README table row lands on a line naming one of the calls in its first cell', () => {
+  const root = process.cwd()
+  const rows = readFileSync(join(root, 'README.md'), 'utf8').split(/\r?\n/).filter((l) => l.startsWith('| `'))
+  const misses = rows.flatMap((row) => {
+    const names = [...row.split('|')[1].matchAll(/`([^`]+)`/g)].map((m) => m[1])
+    return [...row.matchAll(/\]\(([^)#\s]+)#L(\d+)\)/g)].flatMap(([, path, n]) => {
+      const text = readFileSync(join(root, path), 'utf8').split(/\r?\n/)[Number(n) - 1] ?? ''
+      return names.some((name) => text.includes(name)) ? [] : [`${path}#L${n} names none of ${names.join(', ')}`]
+    })
+  })
+  expect(rows.length).toBeGreaterThan(0)
+  expect(misses).toEqual([])
+})
+
 test('every relative README link points at a real file and a non-empty line', () => {
   const root = process.cwd()
   const links = relativeLinks(readFileSync(join(root, 'README.md'), 'utf8'))

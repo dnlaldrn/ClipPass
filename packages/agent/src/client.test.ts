@@ -132,6 +132,16 @@ describe('runLoop', () => {
     expect(m.bodies).toHaveLength(1)
   })
 
+  test('an OpenRouter 429 with the reset only in its error body gives up at once', async () => {
+    const c = clock()
+    const reset = String(c.t0 + 5 * 3_600_000) // OpenRouter's daily free quota: reset hours away, in error.metadata.headers
+    const m = fakeModel(sequence({ status: 429, body: { error: { code: 429, metadata: { headers: { 'X-RateLimit-Reset': reset } } } } }))
+    const { r } = await loop({ cfg, fetch: m.fetch, now: c.now, sleep: c.sleep }, { stepMs: undefined, totalMs: 20_000 })
+    expect(r).toMatchObject({ end: 'deadline', steps: 0 })
+    expect(c.sleeps).toEqual([])
+    expect(m.bodies).toHaveLength(1)
+  })
+
   test('a model that never answers ends at the deadline', async () => {
     const m = fakeModel(() => 'hang')
     const { r } = await loop({ cfg, fetch: m.fetch }, { stepMs: 20 })
