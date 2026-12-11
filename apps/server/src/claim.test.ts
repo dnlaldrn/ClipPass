@@ -2,7 +2,7 @@ import request from 'supertest'
 import { NoirContractError, type NoirSigner } from '@noirx402/agent-sdk'
 import { ARTISTS, type ArtistId } from '@clippass/shared'
 import { createApp } from './app'
-import { claimRouter } from './claim'
+import { claimArtist, claimRouter } from './claim'
 
 const IDS = Object.keys(ARTISTS) as ArtistId[]
 
@@ -20,8 +20,21 @@ function setup(pending: Record<ArtistId, bigint>, fail?: { id: ArtistId; error: 
     },
   }
   const app = createApp({ webOrigin: '*', routers: [claimRouter({ noir: noir as any, artists, deviceHash: 'ab'.repeat(32) })] })
-  return { app, claimed, noir, pending }
+  return { app, claimed, noir, pending, artists }
 }
+
+test('claimArtist claims only that artist', async () => {
+  const s = setup({ lowtide: 5n, lantern: 7n, kestrel: 0n, fern: 0n })
+  expect(await claimArtist(s.noir as any, s.artists, 'lantern')).toEqual({ artist: 'lantern', name: 'Paper Lantern Films', amount: '7', hash: 'c-lantern' })
+  expect(s.claimed).toEqual(['lantern'])
+})
+
+test('claimArtist returns null on nothing pending and on NothingToClaim', async () => {
+  const s = setup({ lowtide: 0n, lantern: 7n, kestrel: 0n, fern: 0n }, { id: 'lantern', error: new NoirContractError('paymentEscrow', 9, 'NothingToClaim', 'claim') })
+  expect(await claimArtist(s.noir as any, s.artists, 'lowtide')).toBeNull()
+  expect(await claimArtist(s.noir as any, s.artists, 'lantern')).toBeNull()
+  expect(s.claimed).toEqual([])
+})
 
 test('pays out every artist with earnings and skips NothingToClaim', async () => {
   const { app, claimed } = setup(

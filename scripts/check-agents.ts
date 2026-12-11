@@ -27,10 +27,12 @@ if (a) {
 
 const s = agentConfig('SCRIBE', process.env)
 if (s) {
-  const recap = await llmScribe(s)({
-    script: DEMO_SCRIPT,
-    licenses: [{ title: 'Low Tide Lo-fi', artist: 'Lowtide Loops', price: '0.18' }],
-    passed: [{ title: 'Neon Crown (exclusive rights)', reason: 'over_limit' }],
-  })
-  show('Scribe', s.model, recap !== null, recap ?? '')
+  // fake tools: every license verifies and every payout is pretend, so nothing on Testnet moves
+  const license = { assetId: 'm-lofi', assetType: 'music' as const, title: 'Low Tide Lo-fi', artist: 'Lowtide Loops', artistAddress: 'G-LOWTIDE', price: '1800000', hash: '0'.repeat(64), licenseId: '0'.repeat(64), terms: 'single use in one reel', decision: 'check' }
+  const paid: string[] = []
+  const out = await llmScribe({ cfg: s }, {
+    verify: async () => 'verified',
+    payOut: async (artist) => ({ artist, name: 'Lowtide Loops', amount: '1800000', hash: '1'.repeat(64) }),
+  })({ script: DEMO_SCRIPT, licenses: [license], passed: [{ title: 'Neon Crown (exclusive rights)', reason: 'over_limit' }] }, { check: () => {}, payout: (p) => paid.push(p.artist) })
+  show('Scribe', s.model, out.recap !== undefined, `paid [${paid.join(', ')}] ${out.recap ?? ''}`)
 } else show('Scribe', undefined, false)

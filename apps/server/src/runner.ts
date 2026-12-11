@@ -1,9 +1,8 @@
 import type { NoirSigner } from '@noirx402/agent-sdk'
-import { fromStroops } from '@noirx402/agent-sdk'
 import { runAgent, type NoirPort, type Auditor, type ModelAgent, type Scribe } from '@clippass/agent'
 import { randomUUID } from 'node:crypto'
 import { ARTISTS, assetById, type JobView } from '@clippass/shared'
-import type { JobStore } from './jobs'
+import type { Job, JobStore } from './jobs'
 import type { ActivityLog } from './activity'
 
 /**
@@ -49,13 +48,18 @@ export async function runJob(
         d.activity?.recordLicense(l)
       },
     })
-    // before 'done', so the page sees the recap with the finished job; the Scribe has its own timeout and never rejects
-    const recap = await d.scribe?.({
-      script: job.script,
-      licenses: result.licenses.map((l) => ({ title: l.title, artist: l.artist, price: fromStroops(BigInt(l.price)) })),
-      passed: job.trace.filter((t) => t.action === 'skip' || t.action === 'refused').map((t) => ({ title: t.title, reason: t.reason })),
-    }).catch(() => null)
-    if (recap) job.recap = recap
+    // before 'done', so the page sees the Scribe's work with the finished job. Its results go on job.scribe, never the trace:
+    // a row after the 'done' line would show the agent as working again. It has its own deadline and never rejects.
+    if (d.scribe && result.licenses.length) {
+      const scribe = job.scribe = { model: d.agents?.scribe ?? '', checks: [] as NonNullable<Job['scribe']>['checks'], payouts: [] as NonNullable<Job['scribe']>['payouts'] }
+      const out = await d.scribe({
+        script: job.script,
+        licenses: result.licenses,
+        passed: job.trace.filter((t) => t.action === 'skip' || t.action === 'refused').map((t) => ({ title: t.title, reason: t.reason })),
+      }, { check: (c) => scribe.checks.push(c), payout: (p) => scribe.payouts.push(p) }).catch(() => null)
+      if (out) scribe.model = out.model
+      if (out?.recap) job.recap = `${out.model}: ${out.recap}`
+    }
     job.summary = result.summary
     job.status = 'done'
   } catch (e) {

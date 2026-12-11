@@ -1,39 +1,98 @@
-import { llmScribe, type AgentConfig, type RecapFacts } from './index'
+import { ARTISTS, DEMO_SCRIPT, assetById, type ArtistId, type License, type LicenseVerdict, type Payout } from '@clippass/shared'
+import { llmScribe, type ScribeTools } from './scribe'
+import { fakeModel, type FakeReply } from './fakeModel'
 
-const cfg: AgentConfig = { key: 'k', model: 'm', baseUrl: 'http://router/v1' }
-const facts: RecapFacts = {
-  script: 'Rain at a night market in Manila',
-  licenses: [{ title: 'Low Tide Lo-fi', artist: 'Lowtide Loops', price: '0.18' }, { title: 'Wok Sizzle', artist: 'Foley Fern', price: '0.05' }],
-  passed: [{ title: 'Night Market Lights', reason: 'quote 0.18 above listed 0.12 XLM' }],
+const cfg = { key: 'k', model: 's-model', baseUrl: 'http://m' }
+const H1 = '1'.repeat(64), H2 = '2'.repeat(64), H3 = '3'.repeat(64)
+const lic = (assetId: string, hash: string): License => {
+  const a = assetById(assetId)!
+  return { assetId, assetType: a.type, title: a.title, artist: ARTISTS[a.artist].name, artistAddress: `G-${a.artist}`, price: a.price.toString(), hash, licenseId: hash, terms: 'single use in one reel', decision: 'd' }
 }
-const reply = (args: unknown) => (async () =>
-  new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name: 'recap', arguments: JSON.stringify(args) } }] } }] }))) as unknown as typeof fetch
-const write = (fetch: typeof globalThis.fetch, timeoutMs?: number) => llmScribe(cfg, { fetch, timeoutMs })(facts)
+const REEL = [lic('m-lofi', H1), lic('b-glass', H2), lic('s-rain', H3)] // lowtide, lantern, fern
 
-test('a good recap comes back labelled with the model', async () => {
-  expect(await write(reply({ text: 'Two clips licensed.' }))).toBe('m: Two clips licensed.')
+const v = (licenseId: string): FakeReply => ({ tool: 'verify', args: { licenseId } })
+const pay = (artistId: string): FakeReply => ({ tool: 'pay_out', args: { artistId } })
+const fin = (recap = 'Three clips licensed; every artist was paid.'): FakeReply => ({ tool: 'finish', args: { recap } })
+
+/** A Scribe run with a scripted model (a dead model after the script) and fake tools. `verdicts` hands out results per hash, in order. */
+async function scribeRun(replies: FakeReply[], o: { licenses?: License[]; verdicts?: Record<string, LicenseVerdict[]>; payOut?: ScribeTools['payOut'] } = {}) {
+  const model = fakeModel((_p, i) => replies[i] ?? { status: 500 })
+  const paid: ArtistId[] = []
+  const tools: ScribeTools = {
+    verify: async (l) => o.verdicts?.[l.hash]?.shift() ?? 'verified',
+    payOut: o.payOut ?? (async (a) => { paid.push(a); return { artist: a, name: ARTISTS[a].name, amount: '1', hash: `c-${a}` } }),
+  }
+  const checks: { hash: string; result: LicenseVerdict }[] = []
+  const payouts: Payout[] = []
+  const out = await llmScribe({ cfg, fetch: model.fetch }, tools)(
+    { script: DEMO_SCRIPT, licenses: o.licenses ?? REEL, passed: [{ title: 'Neon Crown (exclusive rights)', reason: 'over_limit' }] },
+    { check: (c) => checks.push(c), payout: (p) => payouts.push(p) },
+  )
+  return { out, model, paid, checks, payouts }
+}
+
+test('verifies, pays out the verified artists and writes the recap', async () => {
+  const r = await scribeRun([v('L1'), v('L2'), v('L3'), pay('lowtide'), pay('lantern'), pay('fern'), fin()])
+  expect(r.out).toEqual({ model: 's-model', recap: 'Three clips licensed; every artist was paid.' })
+  expect(r.paid).toEqual(['lowtide', 'lantern', 'fern'])
+  expect(r.checks).toEqual([H1, H2, H3].map((hash) => ({ hash, result: 'verified' })))
+  expect(r.payouts.map((p) => p.hash)).toEqual(['c-lowtide', 'c-lantern', 'c-fern'])
+  expect(r.model.prompts[0]).toContain('L1: Low Tide Lo-fi by Lowtide Loops (artist id lowtide), 0.18 XLM')
+  expect(r.model.prompts[0]).toContain('Neon Crown (exclusive rights) (over_limit)')
+  for (const prompt of r.model.prompts) expect(prompt).not.toContain(H1)
 })
 
-test('the prompt carries the script, every license and every passed quote, and says to use only those facts', async () => {
-  const seen: any[] = []
-  const fetch = (async (_u: string, init?: RequestInit) => { seen.push(JSON.parse(String(init?.body))); return reply({ text: 'x' })('http://router/v1/chat/completions') }) as unknown as typeof globalThis.fetch
-  await write(fetch)
-  const prompt = seen[0].messages[0].content
-  for (const part of ['Rain at a night market', 'Low Tide Lo-fi', 'Lowtide Loops', '0.18', 'Wok Sizzle', 'Night Market Lights', 'quote 0.18 above listed', 'only']) expect(prompt).toContain(part)
+test('pay_out of an unverified artist is refused by code', async () => {
+  const r = await scribeRun([v('L1'), pay('lowtide'), fin()], { verdicts: { [H1]: ['not_found'] } })
+  expect(r.paid).toEqual([])
+  expect(r.model.prompts[2]).toContain('pay_out lowtide: refused by code')
 })
 
-test.each([
-  ['an error reply', (async () => new Response('no', { status: 500 })) as unknown as typeof fetch],
-  ['empty text', reply({ text: '' })],
-  ['text over 400 characters', reply({ text: 'x'.repeat(401) })],
-  ['a reply with the wrong shape', reply({ other: 1 })],
-  ['an endpoint that never answers', ((_u: string, init?: RequestInit) =>
-    new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))) as unknown as typeof fetch],
-])('%s gives null, never a throw', async (_name, fetch) => {
-  expect(await write(fetch, 20)).toBeNull()
+test('pay_out of an artist with no license in this reel is refused', async () => {
+  const r = await scribeRun([pay('fern'), fin()], { licenses: REEL.slice(0, 2) })
+  expect(r.paid).toEqual([])
+  expect(r.model.prompts[1]).toContain('pay_out fern: refused by code')
 })
 
-test('the label names the model the router actually used', async () => {
-  const fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name: 'recap', arguments: JSON.stringify({ text: 'ok' }) } }] } }] }), { headers: { 'x-routed-via': 'groq/other-model' } })) as unknown as typeof globalThis.fetch
-  expect(await write(fetch)).toMatch(/^other-model: /)
+test('an artist with one verified and one mismatched license is held back', async () => {
+  const r = await scribeRun([v('L1'), v('L2'), pay('kestrel'), fin()], { licenses: [lic('m-reveal', H1), lic('b-food', H2)], verdicts: { [H2]: ['mismatch'] } })
+  expect(r.paid).toEqual([])
+  expect(r.model.prompts[3]).toContain('pay_out kestrel: refused by code')
+})
+
+test('not_found then verified, then the payout goes through', async () => {
+  const r = await scribeRun([v('L1'), pay('lowtide'), v('L1'), pay('lowtide'), fin()], { verdicts: { [H1]: ['not_found', 'verified'] } })
+  expect(r.paid).toEqual(['lowtide'])
+  expect(r.checks).toEqual([{ hash: H1, result: 'not_found' }, { hash: H1, result: 'verified' }])
+})
+
+test('paying an artist twice is refused', async () => {
+  const r = await scribeRun([v('L1'), pay('lowtide'), pay('lowtide'), fin()])
+  expect(r.paid).toEqual(['lowtide'])
+  expect(r.model.prompts[3]).toContain('pay_out lowtide: refused by code')
+})
+
+test('a payOut that returns null records nothing to claim and adds no payout', async () => {
+  const r = await scribeRun([v('L1'), pay('lowtide'), fin()], { payOut: async () => null })
+  expect(r.payouts).toEqual([])
+  expect(r.model.prompts[2]).toContain('pay_out lowtide: nothing to claim')
+})
+
+test('a payOut that throws is reported and the Scribe carries on', async () => {
+  const r = await scribeRun([v('L1'), pay('lowtide'), fin()], { payOut: async () => { throw new Error('rpc down') } })
+  expect(r.payouts).toEqual([])
+  expect(r.model.prompts[2]).toContain('pay_out lowtide: claim failed')
+  expect(r.out.recap).toBeDefined()
+})
+
+test('a recap over 400 characters is refused and the Scribe writes it again', async () => {
+  const r = await scribeRun([fin('x'.repeat(401)), fin('Short.')])
+  expect(r.out.recap).toBe('Short.')
+  expect(r.model.prompts[1]).toContain('finish refused')
+})
+
+test('a dead model pays nobody and returns no recap', async () => {
+  const r = await scribeRun([])
+  expect(r.out).toEqual({ model: 's-model' })
+  expect(r.paid).toEqual([])
 })

@@ -8,7 +8,7 @@ import { QuoteStore } from './quotes'
 import { createVerifier } from './verifier'
 import { merchantRouter } from './merchant'
 import { runJob, createJobQueue } from './runner'
-import type { Auditor, Scribe, RecapFacts } from '@clippass/agent'
+import type { Auditor, Scribe, ScribeFacts } from '@clippass/agent'
 import { ActivityLog } from './activity'
 
 const PAYEES = { lowtide: 'GLOW', lantern: 'GLAN', kestrel: 'GKES', fern: 'GFERN' }
@@ -127,26 +127,37 @@ test('queued jobs never pay concurrently (one agent key = one sequence number)',
 })
 
 describe('scribe', () => {
-  test('the recap is stored before the job is done, and is built from the reel’s facts', async () => {
+  test('the Scribe’s checks and payouts land on the job live, and the recap before done', async () => {
     const s = await setup()
-    let facts!: RecapFacts
-    let statusDuring = ''
-    const scribe: Scribe = async (f) => { facts = f; statusDuring = s.jobs.get('j1')!.status; return 'm: recap text' }
-    await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, scribe })
+    let facts!: ScribeFacts
+    let during: unknown
+    const scribe: Scribe = async (f, on) => {
+      facts = f
+      on.check({ hash: f.licenses[0].hash, result: 'verified' })
+      on.payout({ artist: 'lowtide', name: 'Lowtide Loops', amount: '1800000', hash: 'c-low' })
+      const job = s.jobs.get('j1')!
+      during = { status: job.status, checks: job.scribe!.checks.length, payouts: job.scribe!.payouts.length }
+      return { model: 'routed-model', recap: 'Recap text.' }
+    }
+    await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, scribe, agents: { planner: null, auditor: null, scribe: 's-model' } })
     s.close()
     const job = s.jobs.get('j1')!
-    expect(job.recap).toBe('m: recap text')
+    expect(during).toEqual({ status: 'running', checks: 1, payouts: 1 })
+    expect(job.scribe).toEqual({
+      model: 'routed-model',
+      checks: [{ hash: job.licenses[0].hash, result: 'verified' }],
+      payouts: [{ artist: 'lowtide', name: 'Lowtide Loops', amount: '1800000', hash: 'c-low' }],
+    })
+    expect(job.recap).toBe('routed-model: Recap text.')
     expect(job.status).toBe('done')
-    expect(statusDuring).toBe('running')
+    expect(job.trace.at(-1)!.action).toBe('done')
     expect(facts.script).toBe(DEMO_SCRIPT)
-    expect(facts.licenses.map((l) => l.title)).toEqual(job.licenses.map((l) => l.title))
-    expect(facts.licenses[0]).toEqual({ title: 'Low Tide Lo-fi', artist: 'Lowtide Loops', price: '0.18' })
+    expect(facts.licenses).toEqual(job.licenses)
     expect(facts.passed).toContainEqual({ title: 'Night Market Lights', reason: 'quote 0.18 above listed 0.12 XLM' })
     expect(facts.passed).toContainEqual({ title: 'Neon Crown (exclusive rights)', reason: 'over_limit' })
-    expect(s.jobs.view('j1')!.recap).toBe('m: recap text')
   })
 
-  test('a scribe that rejects or returns nothing leaves the reel exactly as it was', async () => {
+  test('no Scribe, or one that rejects or returns nothing, leaves summary and status as today, with no scribe rows in the trace', async () => {
     const run = async (scribe?: Scribe) => {
       const s = await setup()
       await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, scribe })
@@ -154,12 +165,14 @@ describe('scribe', () => {
       return s.jobs.get('j1')!
     }
     const base = await run()
-    for (const scribe of [async () => { throw new Error('boom') }, async () => null] as Scribe[]) {
+    expect(base.scribe).toBeUndefined()
+    for (const scribe of [async () => { throw new Error('boom') }, async () => ({ model: 'm' })] as Scribe[]) {
       const job = await run(scribe)
       expect(job.status).toBe('done')
       expect(job.recap).toBeUndefined()
       expect(job.licenses.map((l) => [l.assetId, l.price])).toEqual(base.licenses.map((l) => [l.assetId, l.price]))
       expect(job.summary).toBe(base.summary)
+      expect(job.trace.map((d) => d.action)).toEqual(base.trace.map((d) => d.action))
     }
   })
 })

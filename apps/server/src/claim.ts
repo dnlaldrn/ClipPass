@@ -4,23 +4,29 @@ import { ARTISTS, XLM_SAC, type ArtistId, type Payout } from '@clippass/shared'
 
 const IDS = Object.keys(ARTISTS) as ArtistId[]
 
+type ClaimNoir = Pick<NoirAgentClient, 'getPendingBalance' | 'claim'>
+
+/** One artist claims their whole pending balance with their own key. Null when there is nothing to claim. */
+export async function claimArtist(noir: ClaimNoir, artists: Record<ArtistId, NoirSigner>, id: ArtistId): Promise<Payout | null> {
+  const pending = await noir.getPendingBalance(artists[id].publicKey)
+  if (pending === 0n) return null
+  try {
+    const { hash } = await noir.claim({ merchant: artists[id], token: XLM_SAC })
+    return { artist: id, name: ARTISTS[id].name, amount: pending.toString(), hash }
+  } catch (e) {
+    if (e instanceof NoirContractError && e.errorName === 'NothingToClaim') return null
+    throw e
+  }
+}
+
 /** Each artist with earnings claims them with their own key (artists collect; not an agent payment). */
-export async function payOutArtists(
-  noir: Pick<NoirAgentClient, 'getPendingBalance' | 'claim'>,
-  artists: Record<ArtistId, NoirSigner>,
-  onClaim?: () => void,
-): Promise<Payout[]> {
+export async function payOutArtists(noir: ClaimNoir, artists: Record<ArtistId, NoirSigner>, onClaim?: () => void): Promise<Payout[]> {
   const claims: Payout[] = []
   for (const id of IDS) {
-    const pending = await noir.getPendingBalance(artists[id].publicKey)
-    if (pending === 0n) continue
-    try {
-      const { hash } = await noir.claim({ merchant: artists[id], token: XLM_SAC })
-      onClaim?.()
-      claims.push({ artist: id, name: ARTISTS[id].name, amount: pending.toString(), hash })
-    } catch (e) {
-      if (!(e instanceof NoirContractError && e.errorName === 'NothingToClaim')) throw e
-    }
+    const claim = await claimArtist(noir, artists, id)
+    if (!claim) continue
+    onClaim?.()
+    claims.push(claim)
   }
   return claims
 }

@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { Router } from 'express'
 import { scValToNative, xdr } from '@stellar/stellar-sdk'
 import { normalizeDeviceHash } from '@noirx402/agent-sdk'
-import { NOIR_TESTNET_CONTRACTS, XLM_SAC, type ArtistId, type LicenseCheck } from '@clippass/shared'
+import { NOIR_TESTNET_CONTRACTS, XLM_SAC, type ArtistId, type License, type LicenseCheck, type LicenseVerdict } from '@clippass/shared'
 import { catalogMatch } from './activity'
 
 /** The parts of a Horizon operation record this check reads. */
@@ -41,6 +41,28 @@ export function readLicense(hash: string, ops: HorizonOperation[], d: { deviceHa
     }
   }
   return null
+}
+
+/**
+ * The Scribe's check of one license: the payment on Testnet must go to the license's artist for the license's price.
+ * Horizon can lag a few seconds behind a confirmed payment, so a missing transaction or a Horizon error is retried (about 15 s by default)
+ * before it is reported as not_found. Never throws.
+ */
+export async function verifyLicense(
+  l: Pick<License, 'hash' | 'artistAddress' | 'price'>,
+  d: { deviceHash: string; payees: Record<ArtistId, string>; operations?: FetchOperations; tries?: number; delayMs?: number },
+): Promise<LicenseVerdict> {
+  const operations = d.operations ?? horizonOperations
+  const tries = d.tries ?? 6
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    const ops = await operations(l.hash).catch(() => null)
+    if (ops) {
+      const found = readLicense(l.hash, ops, d)
+      return found?.address === l.artistAddress && found.amount === l.price ? 'verified' : 'mismatch'
+    }
+    if (attempt < tries) await new Promise((r) => setTimeout(r, d.delayMs ?? 2500))
+  }
+  return 'not_found'
 }
 
 export function verifyRouter(d: { deviceHash: string; payees: Record<ArtistId, string>; operations?: FetchOperations }): Router {

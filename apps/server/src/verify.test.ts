@@ -2,7 +2,7 @@ import request from 'supertest'
 import { createApp } from './app'
 import { existsSync } from 'node:fs'
 import { ASSETS } from '@clippass/shared'
-import { MEDIA, verifyRouter, type HorizonOperation } from './verify'
+import { MEDIA, verifyLicense, verifyRouter, type HorizonOperation } from './verify'
 
 // Recorded from Horizon: the sample reel's Night Market Lights payment on Nov 7 (README "Testnet proof").
 const HASH = 'c447ac39ac2554ea62965895dbe3f93e000aee6e94b7e7a8abd2539364ed8da5'
@@ -70,4 +70,32 @@ test('a paid license downloads its file; a payment with no catalog asset has non
 
 test('every catalog asset has a rendered media file', () => {
   for (const a of ASSETS) expect(existsSync(`${MEDIA}${a.id}.${a.type === 'broll' ? 'mp4' : 'mp3'}`), a.id).toBe(true)
+})
+
+describe('verifyLicense', () => {
+  const payees = { lowtide: 'GLOW', lantern: LANTERN, kestrel: 'GKES', fern: 'GFERN' }
+  const license = { hash: HASH, artistAddress: LANTERN, price: '1200000' }
+  const check = async (ops: (call: number) => Promise<HorizonOperation[] | null>, l = license) => {
+    let calls = 0
+    const r = await verifyLicense(l, { deviceHash: DEVICE, payees, operations: () => ops(++calls), tries: 3, delayMs: 0 })
+    return { r, calls }
+  }
+
+  test('matching payee and amount is verified', async () => {
+    expect(await check(async () => [PAYMENT])).toEqual({ r: 'verified', calls: 1 })
+  })
+
+  test('a wrong amount, a wrong payee or a non-license transaction is a mismatch, without retrying', async () => {
+    expect(await check(async () => [PAYMENT], { ...license, price: '1800000' })).toEqual({ r: 'mismatch', calls: 1 })
+    expect(await check(async () => [PAYMENT], { ...license, artistAddress: 'GOTHER' })).toEqual({ r: 'mismatch', calls: 1 })
+    expect(await check(async () => [])).toEqual({ r: 'mismatch', calls: 1 })
+  })
+
+  test('404 then found is verified', async () => {
+    expect(await check(async (n) => (n === 1 ? null : [PAYMENT]))).toEqual({ r: 'verified', calls: 2 })
+  })
+
+  test('Horizon 5xx is retried, then not_found', async () => {
+    expect(await check(async () => { throw new Error('Horizon answered 503') })).toEqual({ r: 'not_found', calls: 3 })
+  })
 })

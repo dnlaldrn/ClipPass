@@ -13,13 +13,13 @@ import { startPaymentWatch } from './noirWatch'
 import { runJob, createJobQueue } from './runner'
 import { agentConfig, llmAuditor, llmScribe } from '@clippass/agent'
 import { devRouter, devRoutesEnabled } from './dev'
-import { claimRouter } from './claim'
+import { claimArtist, claimRouter } from './claim'
 import { restoreSuccessFlag } from './rpcShim'
 import { loadArtists, payees } from './artists'
 import { catalogRouter } from './catalog'
 import { ActivityLog, activityRouter } from './activity'
 import { ownerRouter } from './owner'
-import { verifyRouter } from './verify'
+import { verifyLicense, verifyRouter } from './verify'
 
 const rootEnv = fileURLToPath(new URL('../../../.env', import.meta.url))
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv) // local dev only; Render sets real env vars
@@ -57,7 +57,12 @@ const auditorCfg = agentConfig('AUDITOR', process.env)
 const scribeCfg = agentConfig('SCRIBE', process.env)
 const planner = plannerCfg ? { cfg: plannerCfg } : undefined
 const auditor = auditorCfg ? llmAuditor(auditorCfg) : undefined
-const scribe = scribeCfg ? llmScribe(scribeCfg) : undefined
+// The Scribe's tools: read a license back from Horizon, and one artist's claim with that artist's key.
+// clearBalances is reassigned when the claim router mounts, so it is looked up at claim time.
+const scribe = scribeCfg ? llmScribe({ cfg: scribeCfg }, {
+  verify: (l) => verifyLicense(l, { deviceHash: env.DEVICE_HASH, payees: artistPayees }),
+  payOut: async (id) => { const p = await claimArtist(noir, artists, id); if (p) clearBalances(); return p },
+}) : undefined
 for (const [name, cfg] of [['Planner', plannerCfg], ['Auditor', auditorCfg], ['Scribe', scribeCfg]] as const) console.log(`${name}: ${cfg ? cfg.model : 'off (rules / plain text)'}`)
 // The agent buys from our own merchant API over real HTTP, so the full 402 path runs.
 const agents = { planner: plannerCfg?.model ?? null, auditor: auditorCfg?.model ?? null, scribe: scribeCfg?.model ?? null }
