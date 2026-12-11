@@ -1,11 +1,14 @@
 import { NoirContractError, fromStroops, type NoirAgentClient, type NoirSigner } from '@noirx402/agent-sdk'
 import { ARTISTS, type Asset, type Decision, type License, type Mood } from '@clippass/shared'
-import { makePlan } from './plan'
+import { makePlan, type Slot } from './plan'
 import { pick } from './pick'
 import { decide } from './decide'
 import { paidFetch } from './paidFetch'
 import type { Planner } from './llm'
 import type { Auditor, AuditCtx } from './auditor'
+
+/** What one purchase attempt came to. `reason` is the code's reason, as logged; `price` the quoted price, 0 without a quote. */
+export type Outcome = { kind: 'paid' | 'skip' | 'refused' | 'failed'; reason: string; price: bigint }
 
 export type NoirPort = {
   checkPayment: NoirAgentClient['checkPayment']
@@ -48,9 +51,9 @@ export async function runAgent(p: {
     try { const note = await p.auditor?.(ctx); return note ? { note } : {} } catch { return {} }
   }
 
-  /** One purchase attempt. True when the agent itself passed on the quote, so the lane's next asset is worth a try. */
-  async function attempt(asset: Asset, why: string): Promise<boolean> {
-    let passed = false
+  /** One purchase attempt, logged as it goes. */
+  async function attempt(asset: Asset, why: string): Promise<Outcome> {
+    let outcome: Outcome = { kind: 'failed', reason: 'no quote', price: 0n }
     const at = { assetId: asset.id, assetType: asset.type, title: asset.title }
     let price = 0n
     let payee = ''
@@ -60,11 +63,12 @@ export async function runAgent(p: {
         payee = q.merchant
         const d = decide(asset, price, p.budget - spent)
         const ctx = { title: asset.title, type: asset.type, listed: fromStroops(asset.price), quoted: fromStroops(price) }
-        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason, ...await audit({ ...ctx, reason: d.reason }) }); passed = true; return null }
+        if (!d.pay) { log({ action: 'skip', ...at, price: q.price, reason: d.reason, ...await audit({ ...ctx, reason: d.reason }) }); outcome = { kind: 'skip', reason: d.reason, price }; return null }
         const check = await p.noir.checkPayment({ deviceHash: p.deviceHash, agent: p.agent.publicKey, asset: q.asset, amount: price })
         if (!check.ok) {
           log({ action: 'refused', ...at, price: q.price, reason: check.reason, ...await audit({ ...ctx, reason: check.reason }) })
           refusals.push(`${asset.title} (${asset.type}, ${check.reason})`)
+          outcome = { kind: 'refused', reason: check.reason, price }
           if (check.reason !== 'over_limit') stopped = check.reason // over_limit is this asset's price; the rest are the card's
           return null
         }
@@ -86,25 +90,35 @@ export async function runAgent(p: {
         licenses.push(license)
         p.onLicense?.(license)
         log({ action: 'paid', ...at, price: price.toString(), reason: decision, hash: result.hash })
+        outcome = { kind: 'paid', reason: decision, price }
       } else if (result.status === 'rejected') {
-        log({ action: 'failed', ...at, price: price.toString(), reason: `merchant rejected proof: ${result.reason}`, hash: result.hash })
+        const reason = `merchant rejected proof: ${result.reason}`
+        log({ action: 'failed', ...at, price: price.toString(), reason, hash: result.hash })
+        outcome = { kind: 'failed', reason, price }
       }
     } catch (e) {
       if (!(e instanceof NoirContractError)) throw e
-      log({ action: 'failed', ...at, price: price.toString(), reason: `Noir contract error: ${e.errorName}` })
+      const reason = `Noir contract error: ${e.errorName}`
+      log({ action: 'failed', ...at, price: price.toString(), reason })
+      outcome = { kind: 'failed', reason, price }
     }
-    return passed
+    return outcome
   }
 
-  for (const slot of slots) {
-    for (let first = true; ; first = false) {
-      const picked = pick(slot, tried)
-      if (!picked) { if (first) log({ action: 'skip', assetType: slot.type, reason: `no unused ${slot.type} left` }); break }
-      tried.add(picked.asset.id)
-      if (!await attempt(picked.asset, picked.why)) break
+  /** The rule plan: each slot's best unused asset, and the lane's next one while the agent itself passes on quotes. */
+  async function runRules(slots: Slot[]): Promise<void> {
+    for (const slot of slots) {
+      for (let first = true; ; first = false) {
+        const picked = pick(slot, tried)
+        if (!picked) { if (first) log({ action: 'skip', assetType: slot.type, reason: `no unused ${slot.type} left` }); break }
+        tried.add(picked.asset.id)
+        if ((await attempt(picked.asset, picked.why)).kind !== 'skip') break
+      }
+      if (stopped) break
     }
-    if (stopped) break
   }
+
+  await runRules(slots)
 
   const artists = new Set(licenses.map((l) => l.artistAddress)).size
   const summary = [
