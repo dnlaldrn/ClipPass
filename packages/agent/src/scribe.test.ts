@@ -67,9 +67,25 @@ test('not_found then verified, then the payout goes through', async () => {
 })
 
 test('paying an artist twice is refused', async () => {
-  const r = await scribeRun([v('L1'), pay('lowtide'), pay('lowtide'), fin()])
+  const r = await scribeRun([v('L1'), pay('lowtide'), pay('lowtide'), fin()], { licenses: REEL.slice(0, 2) })
   expect(r.paid).toEqual(['lowtide'])
   expect(r.model.prompts[3]).toContain('pay_out lowtide: refused by code')
+})
+
+test('only licenses without a final verdict can be verified, and only unpaid artists paid', async () => {
+  const r = await scribeRun([v('L1'), v('L2'), pay('lowtide'), fin()], { licenses: [lic('m-lofi', H1), lic('b-glass', H2), lic('s-rain', H3)], verdicts: { [H2]: ['not_found'] } })
+  const tool = (i: number, name: string) => r.model.bodies[i].tools.find((t: { function: { name: string } }) => t.function.name === name)?.function.parameters.properties
+  expect(tool(1, 'verify').licenseId.enum).toEqual(['L2', 'L3'])
+  expect(tool(2, 'verify').licenseId.enum).toEqual(['L2', 'L3']) // not_found can be checked again
+  expect(tool(3, 'pay_out').artistId.enum).toEqual(['lantern', 'fern'])
+})
+
+test('verify and pay_out are left out once nothing is left to verify or pay', async () => {
+  const r = await scribeRun([v('L1'), pay('lowtide'), fin()], { licenses: REEL.slice(0, 1) })
+  const names = (i: number) => r.model.bodies[i].tools.map((t: { function: { name: string } }) => t.function.name)
+  expect(names(0)).toEqual(['verify', 'pay_out', 'finish'])
+  expect(names(1)).toEqual(['pay_out', 'finish'])
+  expect(names(2)).toEqual(['finish'])
 })
 
 test('a payOut that returns null records nothing to claim and adds no payout', async () => {

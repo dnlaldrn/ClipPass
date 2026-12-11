@@ -24,8 +24,10 @@ export function llmAuditor(agent: ModelAgent, payees: Partial<Record<ArtistId, s
       ...(history.length ? history.map((h) => `- ${h}`) : ['- nothing yet']),
     ].join('\n')
     const reason = { type: 'string', description: `At most ${MAX_REASON} characters.` }
+    let lookedUp = false
+    // lookup is left out once the quoted asset's entry is in the prompt: a model shown its own result again looked it up again (Dec 11)
     const tools = () => [
-      { name: 'lookup', description: 'Read one asset’s catalog entry.', schema: { type: 'object', properties: { assetId: { type: 'string', enum: ASSETS.map((a) => a.id) } }, required: ['assetId'] } },
+      ...(lookedUp ? [] : [{ name: 'lookup', description: 'Read one asset’s catalog entry.', schema: { type: 'object', properties: { assetId: { type: 'string', enum: ASSETS.map((a) => a.id) } }, required: ['assetId'] } }]),
       { name: 'approve', description: 'Let the payment go ahead.', schema: { type: 'object', properties: { reason }, required: ['reason'] } },
       { name: 'veto', description: 'Block the payment.', schema: { type: 'object', properties: { reason }, required: ['reason'] } },
     ]
@@ -35,6 +37,7 @@ export function llmAuditor(agent: ModelAgent, payees: Partial<Record<ArtistId, s
         act: async ({ name, args }, model) => {
           if (name === 'lookup') {
             const a = assetById(String(args.assetId))
+            if (args.assetId === q.assetId) lookedUp = true
             history.push(a
               ? `${a.id}: listed ${fromStroops(a.price)} XLM, artist ${ARTISTS[a.artist].name}, account ${payees[a.artist] ?? 'unknown'}`
               : `${String(args.assetId).slice(0, 20)}: no such asset`)

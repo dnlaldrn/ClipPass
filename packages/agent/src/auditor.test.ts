@@ -35,8 +35,16 @@ test('the prompt carries the quote and budget but not the listing or the cap', a
   expect(model.prompts[0]).not.toMatch(/\bcap\b|limit|per[- ]payment/i)
 })
 
+test('once the quoted asset is looked up, lookup is no longer offered', async () => {
+  const { model } = await audit([lookup, { tool: 'veto', args: { reason: 'Too high.' } }])
+  const names = (i: number) => model.bodies[i].tools.map((t: { function: { name: string } }) => t.function.name)
+  expect(names(0)).toEqual(['lookup', 'approve', 'veto'])
+  expect(names(1)).toEqual(['approve', 'veto'])
+})
+
 test('step cap or dead model returns null', async () => {
-  const capped = await audit([lookup, lookup, lookup, lookup, { tool: 'approve', args: { reason: 'late' } }])
+  const long: FakeReply = { tool: 'veto', args: { reason: 'x'.repeat(201) } }
+  const capped = await audit([lookup, long, long, long, { tool: 'approve', args: { reason: 'late' } }])
   expect(capped.v).toBeNull()
   expect(capped.model.bodies).toHaveLength(4)
   expect((await audit([])).v).toBeNull()

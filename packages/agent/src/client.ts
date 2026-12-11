@@ -37,8 +37,9 @@ async function chat(cfg: AgentConfig, extra: object, prompt: string, signal: Abo
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.key}` },
       signal,
-      // free routes can spend hidden reasoning tokens, so a small budget returns empty text
-      body: JSON.stringify({ model: cfg.model, max_tokens: 1024, temperature: 0, messages: [{ role: 'user', content: prompt }], ...extra }),
+      // free routes can spend hidden reasoning tokens, so a small budget returns empty text; gpt-oss at its default effort
+      // reasoned past 4,096 tokens on the Planner's prompt and never called a tool (Dec 11), so it is asked for low effort
+      body: JSON.stringify({ model: cfg.model, max_tokens: 1024, temperature: 0, ...(/gpt-oss/i.test(cfg.model) && { reasoning_effort: 'low' }), messages: [{ role: 'user', content: prompt }], ...extra }),
     })
   } catch (e) {
     throw new Error(`model request failed (${e instanceof Error ? e.name : 'error'})`)

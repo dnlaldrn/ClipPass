@@ -42,11 +42,16 @@ export function llmScribe(agent: ModelAgent, tools: ScribeTools): Scribe {
       ...(history.length ? history.map((h) => `- ${h}`) : ['- nothing yet']),
     ].join('\n')
 
-    const tools_ = () => [
-      { name: 'verify', description: 'Read one license payment back from Stellar Testnet.', schema: { type: 'object', properties: { licenseId: { type: 'string', enum: ids } }, required: ['licenseId'] } },
-      { name: 'pay_out', description: 'Pay one artist their pending earnings.', schema: { type: 'object', properties: { artistId: { type: 'string', enum: artists } }, required: ['artistId'] } },
-      { name: 'finish', description: `End with the recap, at most ${MAX_RECAP} characters.`, schema: { type: 'object', properties: { recap: { type: 'string' } }, required: ['recap'] } },
-    ]
+    // only what is left to do is offered (not_found can be checked again): a model shown its own results again repeated them (Dec 11)
+    const tools_ = () => {
+      const unchecked = ids.filter((l) => verdicts.get(l) === undefined || verdicts.get(l) === 'not_found')
+      const unpaid = artists.filter((a) => !paid.has(a))
+      return [
+        ...(unchecked.length ? [{ name: 'verify', description: 'Read one license payment back from Stellar Testnet.', schema: { type: 'object', properties: { licenseId: { type: 'string', enum: unchecked } }, required: ['licenseId'] } }] : []),
+        ...(unpaid.length ? [{ name: 'pay_out', description: 'Pay one artist their pending earnings.', schema: { type: 'object', properties: { artistId: { type: 'string', enum: unpaid } }, required: ['artistId'] } }] : []),
+        { name: 'finish', description: `End with the recap, at most ${MAX_RECAP} characters.`, schema: { type: 'object', properties: { recap: { type: 'string' } }, required: ['recap'] } },
+      ]
+    }
 
     /** Why code refuses to pay this artist, or null when every one of its licenses in this reel verified and it is not paid yet. */
     const payRefusal = (id: ArtistId): string | null => {

@@ -67,6 +67,18 @@ describe('runLoop', () => {
     }
   })
 
+  test('asks gpt-oss models for low reasoning effort, so their reasoning does not use up max_tokens before the tool call', async () => {
+    const m = fakeModel(sequence(finish))
+    await loop({ cfg: { ...cfg, model: 'openai/gpt-oss-120b' }, fetch: m.fetch })
+    expect(m.bodies[0].reasoning_effort).toBe('low')
+  })
+
+  test('sends no reasoning_effort to other models', async () => {
+    const m = fakeModel(sequence(finish))
+    await loop({ cfg: { ...cfg, model: 'nvidia/nemotron-3.5-lightning:free' }, fetch: m.fetch })
+    expect(m.bodies[0]).not.toHaveProperty('reasoning_effort')
+  })
+
   test('only the first of several tool calls runs', async () => {
     const m = fakeModel(sequence({ tool: 'finish', args: {}, extra: [{ tool: 'buy', args: { id: 'x' } }] }))
     const { calls } = await loop({ cfg, fetch: m.fetch })
