@@ -33,7 +33,7 @@ export function llmScribe(agent: ModelAgent, tools: ScribeTools): Scribe {
     let recap: string | undefined
 
     const prompt = () => [
-      'You close out a finished video reel. Verify each license payment on Stellar Testnet, pay out each artist whose licenses in this reel all verified, then finish with a 2 to 3 sentence recap for the creator, using only what you checked and paid.',
+      'You close out a finished video reel. Verify each license payment on Stellar Testnet, pay out each artist whose licenses in this reel all verified, then call finish with a 2 to 3 sentence recap for the creator, using only what you checked and paid. Answer only by calling a tool.',
       `Script: "${facts.script.slice(0, 500)}"`,
       'Licenses:',
       ...facts.licenses.map((l, i) => `- ${ids[i]}: ${l.title} by ${l.artist} (artist id ${artistOf(l)}), ${fromStroops(BigInt(l.price))} XLM`),

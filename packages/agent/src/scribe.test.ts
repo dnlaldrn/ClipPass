@@ -42,6 +42,13 @@ test('verifies, pays out the verified artists and writes the recap', async () =>
   for (const prompt of r.model.prompts) expect(prompt).not.toContain(H1)
 })
 
+test('the prompt asks for the recap through the finish tool, not as text', async () => {
+  // gpt-oss-120b wrote the recap as plain text when told to "finish with a recap", which Groq rejects (Dec 11)
+  const r = await scribeRun([fin()])
+  expect(r.model.prompts[0]).toContain('call finish with a 2 to 3 sentence recap')
+  expect(r.model.prompts[0]).toContain('Answer only by calling a tool.')
+})
+
 test('pay_out of an unverified artist is refused by code', async () => {
   const r = await scribeRun([v('L1'), pay('lowtide'), fin()], { verdicts: { [H1]: ['not_found'] } })
   expect(r.paid).toEqual([])
