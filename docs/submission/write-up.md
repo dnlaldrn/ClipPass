@@ -8,11 +8,11 @@ Short-form creators need two or three licensed assets for a reel, but stock medi
 
 ## How the agent works
 
-A creator describes a reel, picks a mood and sets a budget of 2 to 5 XLM. The agent turns that into four slots: one exclusive track, one music track, one b-roll clip and one sound effect. For each slot it ranks unused assets by matching tags, then by price, and records why it chose one over the next.
+A creator describes a reel, picks a mood and sets a budget of 2 to 5 XLM. The Planner model then chooses what to buy, one asset at a time: a music track, a b-roll clip and a sound effect. After each purchase it sees what happened (paid, skipped, vetoed by the Auditor, refused by the card) and picks its next move. Code only lets it buy an open candidate, one per lane. If the model fails, rule code finishes the reel: it ranks unused assets by matching tags, then by price, and records why it chose one over the next.
 
 Each asset answers `402 Payment Required` with its own price and its artist's Stellar address. The agent skips anything over the remaining budget or above the catalog's listed price. Then it checks the card policy and pays. No human click triggers an asset payment.
 
-Every reel also tries a 2 XLM exclusive track. That's above the card's 1 XLM per-payment cap, so the Noir contract refuses it with `over_limit`. The limit is enforced on-chain, not by the app.
+The Planner is also offered a 2 XLM exclusive track. Nobody tells it about the card's 1 XLM per-payment cap, so if it tries the exclusive, the Noir contract refuses it with `over_limit`, and the Planner sees that and buys a cheaper track. The limit is enforced on-chain, not by the app. In rules mode the agent always tries the exclusive, so the recorded Sample reel always shows the refusal.
 
 ## The payment flow through Velo and Noir
 

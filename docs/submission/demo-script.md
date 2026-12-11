@@ -20,7 +20,7 @@
 | 0:00 to 0:10 | Start page | "Creators pay monthly stock subscriptions for two or three clips. Artists earn pennies from pooled royalties. ClipPass replaces that with an AI agent that pays each artist per use." |
 | 0:10 to 0:22 | Type the reel prompt, open Mood and Budget, watch the matched tags appear | "I describe the reel and set a budget. The agent gets a Noir card with a hard limit of 1 XLM per payment." |
 | 0:22 to 0:32 | Click **Velo checkout · 1 XLM**, pay with Freighter | "I pay one flat project fee through Velo. Velo's signed webhook starts the agent. From here, no human touches a payment." |
-| 0:32 to 0:44 | Job page: the refused exclusive frame, real speed | "First, the agent tries a 2 XLM exclusive track. The card says no. That limit lives in the Noir contract, so the agent can't get around it." |
+| 0:32 to 0:44 | Job page: the Planner's first pick, real speed. If it tried the exclusive, show the refused frame; if not, cut to the Sample reel's refused frame | "The Planner chooses each asset itself. When it tries a 2 XLM exclusive track, the card says no. That limit lives in the Noir contract, so the agent can't get around it." |
 | 0:44 to 1:04 | The first paid asset, real speed | "Each asset answers 402 with its price and the artist's own address. The agent checks the card, pays that artist directly and waits for Stellar to confirm." |
 | 1:04 to 1:14 | The other two payments, sped up, speed label on screen | "Two more real payments, sped up. Only the waiting is cut." |
 | 1:14 to 1:32 | Finished license sheet, click one transaction to Stellar Expert | "Three assets from three artists. Every license is a real Testnet transaction, and here's the proof. The creator keeps the receipt." |

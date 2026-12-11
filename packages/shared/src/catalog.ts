@@ -42,7 +42,7 @@ export const DEMO_SCRIPT = 'Rain at a night market in Manila, street food sizzle
 export const POLICY_MAX = 10_000_000n
 /** Flat Velo job fee. */
 export const JOB_FEE = '1.00'
-/** Smallest job budget: the exclusive's price, so every reel reaches the over-cap policy refusal. */
+/** Smallest job budget: the exclusive's price, so if the agent tries it, the card's cap refuses it, not the budget. */
 export const MIN_JOB_BUDGET = 20_000_000n
 /** Largest job budget a user may ask for: 5 XLM. */
 export const MAX_JOB_BUDGET = 50_000_000n

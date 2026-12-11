@@ -12,11 +12,11 @@ Primary visitors are hackathon judges evaluating a submission, often watching on
 
 ## Product Purpose
 
-ClipPass is an AI agent that licenses stock media per reel. A creator describes a reel (a script of up to 500 characters and a mood) and sets a license budget of 2 to 5 XLM. The agent plans one music track, one b-roll clip and one sound effect, picks the cheapest asset that matches the script and mood, and pays each artist per use from a Noir card escrow on Stellar Testnet. Every asset arrives with a license tied to a Stellar transaction. Success is a judge watching a reel go from script to a license sheet of 3 assets from 3 artists, each with a payment link, plus a visible card refusal of the 2 XLM exclusive-rights track.
+ClipPass is an AI agent that licenses stock media per reel. A creator describes a reel (a script of up to 500 characters and a mood) and sets a license budget of 2 to 5 XLM. The agent chooses one music track, one b-roll clip and one sound effect that fit the script and mood, and pays each artist per use from a Noir card escrow on Stellar Testnet. Every asset arrives with a license tied to a Stellar transaction. Success is a judge watching a reel go from script to a license sheet of 3 assets from 3 artists, each with a payment link, while seeing which agent took each step: the Planner choosing, the Auditor catching the overcharge, the card refusing the 2 XLM exclusive whenever the Planner tries it, and the Scribe verifying and paying the artists.
 
 ## Positioning
 
-The agent spends on its own, inside limits it cannot exceed. Each 402 quote names the artist's own Stellar account, the agent pays that account directly through its constrained Noir key, and the server verifies the payment on-chain before it releases the license. The card's 1 XLM per-payment cap is enforced by the Noir contract, not by the app, so the exclusive track is refused on every run. The payment transaction is the license receipt.
+The agent spends on its own, inside limits it cannot exceed. Each 402 quote names the artist's own Stellar account, the agent pays that account directly through its constrained Noir key, and the server verifies the payment on-chain before it releases the license. The card's 1 XLM per-payment cap is enforced by the Noir contract, not by the app, so the exclusive track is refused whenever the agent tries it. The rules always try it; the Planner model decides for itself, and the recorded Sample reel always shows the refusal. The payment transaction is the license receipt.
 
 ## Operating Context
 
@@ -35,7 +35,7 @@ The agent spends on its own, inside limits it cannot exceed. Each 402 quote name
 - Reels run one at a time (one agent key).
 - Moods: upbeat, chill, dramatic, cinematic.
 - Stack: Vite + React 18 SPA in `apps/web`, deployed on Vercel; API is Express on Render. The web bundle must not import the Stellar SDK; shared catalog values are mirrored in `apps/web/src/mirror.ts`, guarded by a test.
-- Three optional model agents run through a local freellmapi router, each with its own key and model: the Planner tags b-roll and SFX slots (music always keeps the creator's mood), the Auditor explains skipped or refused quotes, and the Scribe writes the job recap. No model can approve a payment or raise a price: the Planner only picks tags from each lane's list, and the code checks every quote against the catalog, the budget and the card limit.
+- Three optional model agents, each with its own key and model: the Planner chooses each asset to buy, the Auditor reviews each quote and can veto it, and the Scribe verifies each license on Testnet, pays out verified artists and writes the recap. No model can approve a payment or raise a price: every payment passes the code's checks and the card, the Auditor can only block, and the Scribe pays only artists whose licenses verified. With no keys, or on any model failure, the rules run the reel.
 
 ## Brand Commitments
 
@@ -53,6 +53,6 @@ The agent spends on its own, inside limits it cannot exceed. Each 402 quote name
 
 1. The agent decides; the human pays once. No human click ever triggers an asset payment.
 2. Every claim is verifiable: a price, a refusal or a payment always shows its reason or its transaction.
-3. The card limit is the hero constraint. The refusal is a feature to show, not an error to hide.
+3. The card limit is the hero constraint. When the card refuses, the refusal is the hero: a feature to show, not an error to hide. The Sample reel always shows it.
 4. Artists are paid directly, per use; the license sheet names who was paid for what.
 5. Honest about the demo: Testnet, mocked media, in-memory reels, all stated plainly.
