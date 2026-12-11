@@ -596,7 +596,8 @@ footer .edge { white-space: normal; }
 .model-tag { font-style: normal; font-size: 0.75em; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 0.5em; }
 .agent-steps .why { margin: 2px 0; }
 .scribe-check { display: block; font-size: 0.85em; margin-top: 2px; }
-.agent-legend dd span { margin-right: 1em; white-space: nowrap; }
+.facts .agent-legend { grid-column: 1 / -1; } /* three model ids never fit one 170px cell */
+.agent-legend dd > span { display: inline-block; margin-right: 1em; overflow-wrap: anywhere; }
 .working > .edge { animation: gentle-pulse 1.6s var(--ease) infinite; }
 .pencil-ring path { stroke-dasharray: 360; stroke-dashoffset: 0; animation: pencil-draw 600ms var(--ease); }
 .pencil-ring path { vector-effect: non-scaling-stroke; }
