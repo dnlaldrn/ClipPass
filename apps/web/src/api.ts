@@ -1,4 +1,5 @@
-import type { Activity, Catalog, JobView, LicenseCheck } from '@clippass/shared'
+import type { Activity, Catalog, JobView, LicenseCheck, Payout } from '@clippass/shared'
+export type { Payout }
 
 const API = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '' : 'http://localhost:8787')
 
@@ -15,7 +16,6 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export type Balances = { escrow: string; artists: { id: string; name: string; address: string; pending: string }[] }
-export type Payout = { artist: string; name: string; amount: string; hash: string }
 
 export const createJob = (script: string, mood: string, budget: string) =>
   call<{ jobId: string; checkoutUrl: string }>('/api/jobs', { method: 'POST', body: JSON.stringify({ script, mood, budget }) })

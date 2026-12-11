@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { NoirContractError, type NoirAgentClient, type NoirSigner } from '@noirx402/agent-sdk'
-import { ARTISTS, XLM_SAC, type ArtistId } from '@clippass/shared'
+import { ARTISTS, XLM_SAC, type ArtistId, type Payout } from '@clippass/shared'
 
 const IDS = Object.keys(ARTISTS) as ArtistId[]
 
@@ -9,8 +9,8 @@ export async function payOutArtists(
   noir: Pick<NoirAgentClient, 'getPendingBalance' | 'claim'>,
   artists: Record<ArtistId, NoirSigner>,
   onClaim?: () => void,
-): Promise<{ artist: ArtistId; name: string; amount: string; hash: string }[]> {
-  const claims = []
+): Promise<Payout[]> {
+  const claims: Payout[] = []
   for (const id of IDS) {
     const pending = await noir.getPendingBalance(artists[id].publicKey)
     if (pending === 0n) continue

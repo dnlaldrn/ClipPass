@@ -2,7 +2,7 @@ import type { NoirSigner } from '@noirx402/agent-sdk'
 import { fromStroops } from '@noirx402/agent-sdk'
 import { runAgent, type NoirPort, type Auditor, type Planner, type Scribe } from '@clippass/agent'
 import { randomUUID } from 'node:crypto'
-import { ARTISTS, assetById } from '@clippass/shared'
+import { ARTISTS, assetById, type JobView } from '@clippass/shared'
 import type { JobStore } from './jobs'
 import type { ActivityLog } from './activity'
 
@@ -18,11 +18,17 @@ export function createJobQueue(run: (jobId: string) => Promise<void>): (jobId: s
 /** Runs the agent for a paid job, streaming its decisions into the job so polling shows progress. Never rejects. */
 export async function runJob(
   jobId: string,
-  d: { jobs: JobStore; noir: NoirPort; agent: NoirSigner; deviceHash: string; baseUrl: string; delayMs?: number; planner?: Planner; auditor?: Auditor; scribe?: Scribe; activity?: ActivityLog },
+  d: {
+    jobs: JobStore; noir: NoirPort; agent: NoirSigner; deviceHash: string; baseUrl: string; delayMs?: number
+    planner?: Planner; auditor?: Auditor; scribe?: Scribe; activity?: ActivityLog
+    /** The model behind each agent, for the page's legend. */
+    agents?: JobView['agents']
+  },
 ): Promise<void> {
   const job = d.jobs.get(jobId)
   if (!job) return
   job.status = 'running'
+  if (d.agents) job.agents = d.agents
   try {
     const result = await runAgent({
       script: job.script, mood: job.mood, budget: job.budget, baseUrl: d.baseUrl, noir: d.noir, agent: d.agent,

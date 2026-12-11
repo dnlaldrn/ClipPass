@@ -60,7 +60,8 @@ const auditor = auditorCfg ? llmAuditor(auditorCfg) : undefined
 const scribe = scribeCfg ? llmScribe(scribeCfg) : undefined
 for (const [name, cfg] of [['Planner', plannerCfg], ['Auditor', auditorCfg], ['Scribe', scribeCfg]] as const) console.log(`${name}: ${cfg ? cfg.model : 'off (rules / plain text)'}`)
 // The agent buys from our own merchant API over real HTTP, so the full 402 path runs.
-const enqueue = createJobQueue((id) => runJob(id, { jobs, noir, agent, deviceHash: env.DEVICE_HASH, baseUrl: `http://127.0.0.1:${port}`, planner, auditor, scribe, activity }))
+const agents = { planner: plannerCfg?.model ?? null, auditor: auditorCfg?.model ?? null, scribe: scribeCfg?.model ?? null }
+const enqueue = createJobQueue((id) => runJob(id, { jobs, noir, agent, deviceHash: env.DEVICE_HASH, baseUrl: `http://127.0.0.1:${port}`, planner, auditor, scribe, activity, agents }))
 const startAgent = (id: string) => void enqueue(id)
 
 const routers = [

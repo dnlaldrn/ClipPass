@@ -75,6 +75,15 @@ test('runJob marks done and stores trace', async () => {
   expect(job.summary).toMatch(/^Licensed 3 assets from 3 artists/)
 })
 
+test('runJob records which model runs each agent', async () => {
+  const s = await setup()
+  const agents = { planner: 'p', auditor: null, scribe: 's' }
+  await runJob('j1', { jobs: s.jobs, noir: s.noir, agent, deviceHash: DEVICE, baseUrl: s.baseUrl, delayMs: 0, agents })
+  s.close()
+  expect(s.jobs.get('j1')!.agents).toEqual(agents)
+  expect(s.jobs.view('j1')!.agents).toEqual(agents)
+})
+
 test('licenses show up as they are paid and survive a crash mid-reel', async () => {
   const s = await setup()
   const authorize = s.noir.authorizePayment

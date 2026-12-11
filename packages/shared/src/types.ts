@@ -52,6 +52,15 @@ export type ProofReason =
 
 export type DecisionAction = 'plan' | 'skip' | 'refused' | 'paid' | 'failed' | 'done'
 
+/** The Planner model that chose an asset, and its own words on why. */
+export type PlannerPick = { model: string; why: string }
+/** The Auditor model's verdict on one quote. It can only block: an approve still goes through the code checks and the card. */
+export type AuditVerdict = { model: string; verdict: 'approve' | 'veto'; reason: string }
+/** A license payment read back from Testnet: it matches the license, it does not, or Testnet has no such transaction yet. */
+export type LicenseVerdict = 'verified' | 'mismatch' | 'not_found'
+/** One artist's claim of their pending earnings, signed with the artist's own key. */
+export type Payout = { artist: ArtistId; name: string; amount: string; hash: string }
+
 export type Decision = {
   at: string
   action: DecisionAction
@@ -65,6 +74,10 @@ export type Decision = {
   note?: string
   /** On the plan row: the model that tagged any slot. Absent when the rules planned. */
   planner?: string
+  /** The Planner's pick of this asset. Absent when the rules picked it. */
+  pick?: PlannerPick
+  /** The Auditor's verdict on this quote. Absent when no Auditor gave one; the rules then decided alone. */
+  audit?: AuditVerdict
   hash?: string
 }
 
@@ -97,4 +110,8 @@ export type JobView = {
   summary: string | null
   /** Scribe's model-written recap, `<model>: <text>`. Display only; absent when no Scribe ran or it failed. */
   recap?: string
+  /** The model behind each agent on this reel; null where the rules ran instead. */
+  agents?: { planner: string | null; auditor: string | null; scribe: string | null }
+  /** What the Scribe agent did after the purchases, filled as it works. Absent when no Scribe ran. */
+  scribe?: { model: string; checks: { hash: string; result: LicenseVerdict }[]; payouts: Payout[] }
 }
