@@ -11,7 +11,7 @@ import { createVerifier } from './verifier'
 import { merchantRouter } from './merchant'
 import { startPaymentWatch } from './noirWatch'
 import { runJob, createJobQueue } from './runner'
-import { agentConfig, llmAuditor, llmPlanner, llmScribe } from '@clippass/agent'
+import { agentConfig, llmAuditor, llmScribe } from '@clippass/agent'
 import { devRouter, devRoutesEnabled } from './dev'
 import { claimRouter } from './claim'
 import { restoreSuccessFlag } from './rpcShim'
@@ -55,7 +55,7 @@ const agent = keypairSigner(env.AGENT_SECRET) // the agent key lives only on the
 const plannerCfg = agentConfig('PLANNER', process.env)
 const auditorCfg = agentConfig('AUDITOR', process.env)
 const scribeCfg = agentConfig('SCRIBE', process.env)
-const planner = plannerCfg ? llmPlanner(plannerCfg) : undefined
+const planner = plannerCfg ? { cfg: plannerCfg } : undefined
 const auditor = auditorCfg ? llmAuditor(auditorCfg) : undefined
 const scribe = scribeCfg ? llmScribe(scribeCfg) : undefined
 for (const [name, cfg] of [['Planner', plannerCfg], ['Auditor', auditorCfg], ['Scribe', scribeCfg]] as const) console.log(`${name}: ${cfg ? cfg.model : 'off (rules / plain text)'}`)

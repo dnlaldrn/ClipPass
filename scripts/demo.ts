@@ -3,7 +3,7 @@
 import type { AddressInfo } from 'node:net'
 import { NoirAgentClient, keypairSigner, toStroops, fromStroops } from '@noirx402/agent-sdk'
 import { assertTestnetContracts, readEnv, XLM_SAC, POLICY_MAX, DEMO_SCRIPT, txLink } from '@clippass/shared'
-import { agentConfig, llmAuditor, llmPlanner, runAgent } from '@clippass/agent'
+import { agentConfig, llmAuditor, runAgent } from '@clippass/agent'
 import { createApp } from '../apps/server/src/app'
 import { QuoteStore } from '../apps/server/src/quotes'
 import { createVerifier } from '../apps/server/src/verifier'
@@ -45,7 +45,7 @@ const auditorCfg = agentConfig('AUDITOR', process.env) // the Scribe's recap liv
 console.log(`reel: "${DEMO_SCRIPT}" (mood chill, budget 2.5 XLM)`)
 const { licenses, summary } = await runAgent({
   script: DEMO_SCRIPT, mood: 'chill', budget: toStroops('2.5'), baseUrl, noir, agent, deviceHash: env.DEVICE_HASH,
-  planner: plannerCfg ? llmPlanner(plannerCfg) : undefined,
+  planner: plannerCfg ? { cfg: plannerCfg } : undefined,
   auditor: auditorCfg ? llmAuditor(auditorCfg) : undefined,
   log: (d) => console.log(`  ${d.action.padEnd(8)} ${(d.assetId ?? '').padEnd(10)} ${d.reason.split('\n')[0]}${d.note ? `  [${d.note}]` : ''}`),
 })

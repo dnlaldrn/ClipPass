@@ -1,10 +1,11 @@
 import { NoirContractError, fromStroops, type NoirAgentClient, type NoirSigner } from '@noirx402/agent-sdk'
-import { ARTISTS, type Asset, type Decision, type License, type Mood } from '@clippass/shared'
+import { ARTISTS, type Asset, type Decision, type License, type Mood, type PlannerPick } from '@clippass/shared'
 import { makePlan, type Slot } from './plan'
 import { pick } from './pick'
 import { decide } from './decide'
 import { paidFetch } from './paidFetch'
-import type { Planner } from './llm'
+import { runLoop, type ModelAgent } from './client'
+import { finishRefusal, laneOf, openCandidates, outcomeLine, plannerPrompt, plannerTools, type PlannerState } from './planner'
 import type { Auditor, AuditCtx } from './auditor'
 
 /** What one purchase attempt came to. `reason` is the code's reason, as logged; `price` the quoted price, 0 without a quote. */
@@ -27,8 +28,8 @@ export async function runAgent(p: {
   log: (d: Decision) => void
   fetch?: typeof fetch
   delayMs?: number
-  /** Optional model that re-tags the rule plan from the script. */
-  planner?: Planner
+  /** Optional model agent that chooses each asset to buy; the rules fill whatever it leaves. */
+  planner?: ModelAgent
   /** Optional model that explains, in words, why the agent passed on or was refused a quote. Display only. */
   auditor?: Auditor
   /** Called as each license is paid, before the reel finishes. */
@@ -36,25 +37,21 @@ export async function runAgent(p: {
 }): Promise<{ licenses: License[]; spent: bigint; summary: string }> {
   const log = (d: Omit<Decision, 'at'>) => p.log({ at: new Date().toISOString(), ...d })
   const rules = makePlan(p.script, p.mood)
-  const slots = p.planner ? await p.planner(p.script, p.mood, rules) : rules
   const licenses: License[] = []
   const refusals: string[] = []
   const tried = new Set<string>() // paid or not, an asset is tried once per reel
   let spent = 0n
   let stopped = null as string | null // a refusal for the whole card, not one asset, ends the reel
 
-  const planner = slots.find((s) => s.by)?.by
-  log({ action: 'plan', ...(planner && { planner }), reason: `budget ${fromStroops(p.budget)} XLM; plan: ${slots.map((s) => `${s.type} (${s.why})`).join('; ')}` })
-
   /** The Auditor's note for a quote the agent will not pay; an auditor that rejects, or none, means no note. */
   const audit = async (ctx: AuditCtx): Promise<{ note?: string }> => {
     try { const note = await p.auditor?.(ctx); return note ? { note } : {} } catch { return {} }
   }
 
-  /** One purchase attempt, logged as it goes. */
-  async function attempt(asset: Asset, why: string): Promise<Outcome> {
+  /** One purchase attempt, logged as it goes. With `pick`, the Planner chose it and every decision says so. */
+  async function attempt(asset: Asset, why: string, pick?: PlannerPick): Promise<Outcome> {
     let outcome: Outcome = { kind: 'failed', reason: 'no quote', price: 0n }
-    const at = { assetId: asset.id, assetType: asset.type, title: asset.title }
+    const at = { assetId: asset.id, assetType: asset.type, title: asset.title, ...(pick && { pick }) }
     let price = 0n
     let payee = ''
     try {
@@ -78,7 +75,7 @@ export async function runAgent(p: {
       }, { fetch: p.fetch, delayMs: p.delayMs })
 
       if (result.status === 'paid') {
-        const decision = `${why}; ${fromStroops(price)} XLM within budget and card policy`
+        const decision = `${pick ? "the Planner's pick" : why}; ${fromStroops(price)} XLM within budget and card policy`
         const body = result.data !== null && typeof result.data === 'object'
           ? result.data as { licenseId?: unknown; terms?: unknown } : {}
         const license: License = {
@@ -118,7 +115,36 @@ export async function runAgent(p: {
     }
   }
 
-  await runRules(slots)
+  if (!p.planner) {
+    log({ action: 'plan', reason: `budget ${fromStroops(p.budget)} XLM; plan: ${rules.map((s) => `${s.type} (${s.why})`).join('; ')}` })
+    await runRules(rules)
+  } else {
+    log({ action: 'plan', planner: p.planner.cfg.model, reason: `budget ${fromStroops(p.budget)} XLM; the Planner chooses each asset for music, b-roll and sfx` })
+    const history: string[] = []
+    const filled = () => new Set(licenses.map((l) => laneOf(l.assetType)))
+    const state = (): PlannerState => ({ script: p.script, mood: p.mood, budgetLeft: p.budget - spent, filled: filled(), tried, history })
+    const loop = await runLoop({
+      name: 'Planner', agent: p.planner, maxSteps: 10, stepMs: 30_000,
+      prompt: () => plannerPrompt(state()), tools: () => plannerTools(state()),
+      act: async ({ name, args }, model) => {
+        const s = state()
+        if (name === 'finish') {
+          const refusal = finishRefusal(s)
+          if (refusal) history.push(refusal)
+          return !refusal
+        }
+        // the enum offers only open candidates, but a model can send anything: code decides what is buyable
+        const asset = openCandidates(s).find((a) => a.id === args.assetId)
+        if (!asset) { history.push(`${String(args.assetId).slice(0, 40)}: refused by code, not an open candidate`); return false }
+        tried.add(asset.id)
+        const why = typeof args.why === 'string' ? args.why.slice(0, 120) : ''
+        history.push(outcomeLine(asset.id, await attempt(asset, why, { model, why })))
+        return stopped !== null
+      },
+    })
+    // the Planner stopped early (error, deadline, step cap): the rules fill the open lanes in rule order; the exclusive is not retried
+    if (loop.end !== 'finished' && !stopped) await runRules(rules.filter((s) => s.type !== 'exclusive' && !filled().has(laneOf(s.type))))
+  }
 
   const artists = new Set(licenses.map((l) => l.artistAddress)).size
   const summary = [

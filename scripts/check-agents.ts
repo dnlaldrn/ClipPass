@@ -1,18 +1,22 @@
 // Calls each configured model agent once and prints whether it answered. Never prints a key.
 import { DEMO_SCRIPT } from '@clippass/shared'
-import { agentConfig, llmAuditor, llmPlanner, llmScribe, makePlan } from '@clippass/agent'
+import { agentConfig, llmAuditor, llmScribe, plannerPrompt, plannerTools, runLoop, type PlannerState } from '@clippass/agent'
 import { loadDotEnv } from './env-file'
 
 loadDotEnv()
-const rules = makePlan(DEMO_SCRIPT, 'chill')
 const show = (name: string, model: string | undefined, answered: boolean, text = '') =>
   console.log(`${name.padEnd(8)} ${model ? model.padEnd(28) : 'off'.padEnd(28)} ${model ? (answered ? 'ANSWERED' : 'FELL BACK (see the warning above)') : ''} ${text}`)
 
 const p = agentConfig('PLANNER', process.env)
 if (p) {
-  const slots = await llmPlanner(p)(DEMO_SCRIPT, 'chill', rules)
-  const changed = slots.filter((s, i) => s.why !== rules[i].why)
-  show('Planner', p.model, changed.length > 0, changed.map((s) => `${s.type}=${s.tags[0]}`).join(' '))
+  // one forced step on the opening state of the demo reel; nothing is bought
+  const state: PlannerState = { script: DEMO_SCRIPT, mood: 'chill', budgetLeft: 25_000_000n, filled: new Set(), tried: new Set(), history: [] }
+  let said = ''
+  const r = await runLoop({
+    name: 'Planner', agent: { cfg: p }, maxSteps: 1, stepMs: 30_000, prompt: () => plannerPrompt(state), tools: () => plannerTools(state),
+    act: async (c) => { said = `${c.name}(${JSON.stringify(c.args)})`; return true },
+  })
+  show('Planner', p.model, r.end === 'finished', said || r.end)
 } else show('Planner', undefined, false)
 
 const a = agentConfig('AUDITOR', process.env)
