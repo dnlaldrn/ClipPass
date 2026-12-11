@@ -63,6 +63,14 @@ A model counts as an agent here when it has a goal, chooses its next action from
   - 7,300 to 8,800 tokens per run when the full conversation is re-sent each step, which is about one model's whole per-minute token budget.
   - Back-to-back runs waited 16 to 51 s on 429s. A fresh run took 7 s.
   - Run 4 had 3 malformed tool calls (`400 tool_use_failed`) before it worked.
+- **Measured on Dec 11, one local Testnet reel with all three agents** (job cb0c09b0, demo script, 2.5 XLM). It licensed 3 assets from 3 artists for 0.31 XLM, the Auditor vetoed Night Market Lights, and the Scribe verified 3 of 3 and paid all 3 artists. The purchases took 36 s.
+  - Planner (`gpt-oss-20b`): 5 steps (4 buys, then finish), 3,103 tokens.
+  - Auditor (`nemotron-3.5-lightning:free`): 4 quotes × 2 steps, 6,468 tokens. **8 of the 50 daily requests per reel**, so about 6 reels a day.
+  - Scribe (`gpt-oss-120b`): 7 steps (3 verify, 3 pay_out, finish), 3,200 tokens.
+  - Each Groq model uses well under its 8,000 tokens a minute per reel.
+- **Found on the first live check (Dec 11) and fixed:**
+  - At their default reasoning effort, the gpt-oss models reasoned past 4,096 tokens on the Planner's prompt and never called a tool, so they are asked for `reasoning_effort: low`.
+  - Shown their own results again in the rebuilt prompt, the Auditor and Scribe repeated their first tool, so each tool is offered only while there is something left to do.
 - **Groq** (public table, may show the Developer plan; exact Free numbers are at console.groq.com/settings/limits). `gpt-oss-20b` and `gpt-oss-120b`: 30 requests/min, 1,000/day, 8,000 tokens/min, 200,000 tokens/day each. Limits are per organization **per model**. The daily request bucket refills continuously (`x-ratelimit-reset-requests` showed 1m26s for one request, which is 86,400 s / 1,000), so use tonight is mostly back by 7 PM tomorrow, but use on Dec 12 is not. `tool_choice: "required"` works on both gpt-oss models. `qwen/qwen3.8-27b` on Groq answered a forced tool call with `400 tool_use_failed` in one try, so it is not used.
 - **OpenRouter free models** (today's Auditor: `nvidia/nemotron-3.5-lightning:free`): 20 requests/min, and **50 requests/day** for accounts with under 10 credits purchased. The owner's key reports `limit 50, remaining 47`. Forced tool calls work.
 - Quotes expire after 2 minutes. Jobs run one at a time.
