@@ -53,6 +53,7 @@ A model counts as an agent here when it has a goal, chooses its next action from
 2. **The exclusive (option b):** the Planner sees Neon Crown (exclusive rights, 2 XLM) as a music option and decides whether to try it. If it tries, the card refuses `over_limit` and the Planner sees that. If it doesn't, the live reel shows no refusal. The recorded Sample reel still shows it. This changes `PRODUCT.md` principle 3 and the success criterion (see Docs).
 3. **All three become agents.** No helper-only roles.
 4. **The Scribe both verifies and pays out**, and the button stays as the fallback.
+5. **The Auditor runs on Nemotron on OpenRouter, free** (`nvidia/nemotron-3.5-lightning:free`, decided Dec 11). That allows 50 requests a day, about 5 reels, and the counter resets at 8:00 AM UTC+8. All Auditor live testing happens before 8:00 AM Dec 12. After that, the day's quota is for the one live-site reel and the judges. Once the quota runs out, the Auditor answers 429 with a reset hours away, so it gives up at once and the rules decide.
 
 ## Constraints
 
@@ -84,7 +85,7 @@ For token cost:
 | Agent | Model | Why |
 |---|---|---|
 | Planner | `openai/gpt-oss-20b`, Groq (as today) | Runs during purchases. Its own bucket. |
-| Auditor | **owner to choose** (see below) | |
+| Auditor | `nvidia/nemotron-3.5-lightning:free`, OpenRouter (owner's choice, decision 5) | Its own bucket, 50 requests a day. |
 | Scribe | `openai/gpt-oss-120b`, Groq (as today) | Proven by the spike. |
 
 Today's local `.env` has the Auditor on OpenRouter `nvidia/nemotron-3.5-lightning:free`. `.env.example` still shows Groq `gpt-oss-20b`. The options for the Auditor:
