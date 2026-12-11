@@ -19,10 +19,14 @@ export const SLOTS: AssetType[] = ['exclusive', 'music', 'broll', 'sfx']
 
 const STATE: Partial<Record<Decision['action'], FrameState>> = { paid: 'paid', refused: 'refused', skip: 'skip', failed: 'failed' }
 
-/** One frame per lane: its purchase, else its last decision (a skipped overcharge gives way to the next pick). Unreached lanes stay unexposed. */
-export function reelFrames(trace: Decision[], licenses: License[]): FrameSpec[] {
+/**
+ * One frame per lane: its purchase, else its last decision (a skipped overcharge gives way to the next pick). Unreached lanes stay unexposed.
+ * `dropUnusedExclusive` (a Planner reel) leaves out the exclusive frame when the Planner never tried the exclusive, rather than show it blank.
+ */
+export function reelFrames(trace: Decision[], licenses: License[], o: { dropUnusedExclusive?: boolean } = {}): FrameSpec[] {
   const decided = trace.filter((d) => d.assetType && STATE[d.action])
-  return SLOTS.map((type, i): FrameSpec => {
+  const slots = o.dropUnusedExclusive && !decided.some((d) => d.assetType === 'exclusive') ? SLOTS.filter((t) => t !== 'exclusive') : SLOTS
+  return slots.map((type, i): FrameSpec => {
     const lane = decided.filter((d) => d.assetType === type)
     const d = lane.find((d) => d.action === 'paid') ?? lane.at(-1)
     if (!d) return { key: `slot-${i}`, type, state: 'empty', title: '' }

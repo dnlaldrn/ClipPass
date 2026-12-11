@@ -31,3 +31,14 @@ test('a lane shows its purchase after an earlier skip in the same lane', () => {
   expect(frames.map((f) => f.state)).toEqual(['empty', 'empty', 'paid', 'empty'])
   expect(frames[2]).toEqual({ key: 'b-food', type: 'broll', state: 'paid', title: 'Street Food Close-ups', artist: 'Kestrel Studio', price: '1500000', hash: 'tx2' })
 })
+
+test('a Planner reel that never tried the exclusive has three frames; rules and sample reels keep four', () => {
+  const trace = [
+    d({ action: 'paid', assetId: 'm-lofi', assetType: 'music', title: 'Low Tide Lo-fi', price: '1800000', reason: 'p', hash: 'tx1' }),
+    d({ action: 'paid', assetId: 'b-glass', assetType: 'broll', title: 'Rain on Glass', price: '1000000', reason: 'p', hash: 'tx2' }),
+  ]
+  expect(reelFrames(trace, [], { dropUnusedExclusive: true }).map((f) => f.type)).toEqual(['music', 'broll', 'sfx'])
+  expect(reelFrames(trace, [])).toHaveLength(SLOTS.length)
+  const tried = [d({ action: 'refused', assetId: 'x-crown', assetType: 'exclusive', title: 'Neon Crown (exclusive rights)', price: '20000000', reason: 'over_limit' }), ...trace]
+  expect(reelFrames(tried, [], { dropUnusedExclusive: true })).toHaveLength(SLOTS.length)
+})

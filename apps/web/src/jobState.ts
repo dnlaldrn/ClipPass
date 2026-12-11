@@ -22,3 +22,7 @@ export const needsDoneCue = (prev: JobView['status'] | null, next: JobView['stat
 /** Polling stops at the limit. With nothing on screen yet, the first failure already shows Retry. */
 export const showServerDown = (failures: number, hasJob: boolean) =>
   failures >= MAX_FAILED_POLLS || (!hasJob && failures > 0)
+
+/** True once the Scribe has paid out every artist with a license in this reel; the page then hides "Pay out artists". */
+export const scribePaidAll = (job: JobView) =>
+  job.licenses.length > 0 && job.licenses.every((l) => job.scribe?.payouts.some((p) => p.name === l.artist) ?? false)

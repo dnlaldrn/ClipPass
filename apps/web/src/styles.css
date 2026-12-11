@@ -594,6 +594,9 @@ footer .edge { white-space: normal; }
 /* Text written by a model (Auditor note, Scribe recap): set apart so it is never read as the agent's own record. */
 .model-note { font-style: italic; color: var(--pencil); }
 .model-tag { font-style: normal; font-size: 0.75em; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 0.5em; }
+.agent-steps .why { margin: 2px 0; }
+.scribe-check { display: block; font-size: 0.85em; margin-top: 2px; }
+.agent-legend dd span { margin-right: 1em; white-space: nowrap; }
 .working > .edge { animation: gentle-pulse 1.6s var(--ease) infinite; }
 .pencil-ring path { stroke-dasharray: 360; stroke-dashoffset: 0; animation: pencil-draw 600ms var(--ease); }
 .pencil-ring path { vector-effect: non-scaling-stroke; }

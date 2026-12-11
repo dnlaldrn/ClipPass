@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { JobView } from '@clippass/shared'
+import type { Decision, JobView, License } from '@clippass/shared'
 import { ChainStrip } from './ChainStrip'
 import { ErrorBoundary } from './ErrorBoundary'
 import { Nav } from './Nav'
@@ -10,6 +10,7 @@ import { ReelView } from './ReelView'
 import { SamplePage } from './SamplePage'
 import { MEDIA_NOTE, receiptJson } from './receipt'
 import { SAMPLE_JOB } from './sample'
+import { txLink } from './format'
 
 const view = (job: JobView, props = {}) => renderToStaticMarkup(createElement(ReelView, { job, receiptHref: '/r', ...props }))
 const unpaid = (veloStatus: string | null): JobView => ({ ...SAMPLE_JOB, status: 'awaiting_payment', veloStatus, trace: [], licenses: [], summary: null })
@@ -128,4 +129,95 @@ test('the plan row says which model planned, or that rules did', () => {
   const withPlanner = (planner?: string): JobView => ({ ...SAMPLE_JOB, trace: SAMPLE_JOB.trace.map((d) => (d.action === 'plan' ? { ...d, planner } : d)) })
   expect(view(withPlanner('openai/gpt-oss-20b'))).toMatch(/Planner<\/span> openai\/gpt-oss-20b/)
   expect(view(withPlanner())).toMatch(/Planner<\/span> rules/)
+})
+
+describe('agent steps', () => {
+  const [lofi, market, sizzle] = SAMPLE_JOB.licenses
+  const P = 'openai/gpt-oss-20b', A = 'nvidia/nemotron', S = 'openai/gpt-oss-120b'
+  const at = '2026-12-12'
+  const paid = (l: License, extra: Partial<Decision> = {}): Decision =>
+    ({ at, action: 'paid', assetId: l.assetId, assetType: l.assetType, title: l.title, price: l.price, hash: l.hash, reason: 'the Planner\'s pick; 0.18 XLM within budget and card policy', ...extra })
+  const job = (o: Partial<JobView> = {}, words: { why?: string; veto?: string } = {}): JobView => ({
+    ...SAMPLE_JOB,
+    agents: { planner: P, auditor: A, scribe: S },
+    trace: [
+      { at, action: 'plan', planner: P, reason: 'budget 2.5 XLM; the Planner chooses each asset for music, b-roll and sfx' },
+      { at, action: 'refused', assetId: 'x-crown', assetType: 'exclusive', title: 'Neon Crown (exclusive rights)', price: '20000000', reason: 'over_limit', pick: { model: P, why: 'covers the reel' }, audit: { model: A, verdict: 'approve', reason: 'matches the catalog' } },
+      paid(lofi, { pick: { model: P, why: words.why ?? 'PICK-WHY calm rain mood' }, audit: { model: A, verdict: 'approve', reason: 'APPROVE-REASON' } }),
+      { at, action: 'skip', assetId: 'b-food', assetType: 'broll', title: 'Street Food Close-ups', price: '1800000', reason: 'vetoed by the Auditor', pick: { model: P, why: 'food' }, audit: { model: A, verdict: 'veto', reason: words.veto ?? 'VETO-REASON quoted above the listing' } },
+      paid(market),
+      paid(sizzle, { pick: { model: P, why: 'sizzle' } }),
+      { at, action: 'done', reason: SAMPLE_JOB.summary! },
+    ],
+    ...o,
+  })
+  const payout = { payouts: null, claiming: false, error: null, onClaim: () => {} }
+  const payTo = (names: string[]) => names.map((name) => ({ artist: 'lowtide' as const, name, amount: '1800000', hash: 'f'.repeat(64) }))
+  const tagChips = (html: string) => (html.match(/class="tag-chip"/g) ?? []).length
+
+  test('a Planner pick shows its model and why, and a rules pick says rules', () => {
+    const html = view(job())
+    expect(html).toMatch(/Planner<\/span> openai\/gpt-oss-20b/)
+    expect(html).toContain('PICK-WHY calm rain mood')
+    expect(html).toMatch(/Planner<\/span> rules/)
+  })
+
+  test('a veto shows the Auditor, its model and reason, and the caught banner', () => {
+    const html = view(job())
+    expect(html).toMatch(/Auditor<\/span> nvidia\/nemotron vetoed/)
+    expect(html).toContain('VETO-REASON quoted above the listing')
+    expect(html).toContain('Caught by the Auditor.')
+  })
+
+  test('an approve shows next to the card verdict, and a rules step says rules', () => {
+    const html = view(job())
+    expect(html.match(/Auditor<\/span> nvidia\/nemotron approved/g)).toHaveLength(2)
+    expect(html).toContain('APPROVE-REASON')
+    expect(html).toMatch(/Card<\/span> ok/)
+    expect(html).toContain('over_limit')
+    expect(html).toMatch(/Auditor<\/span> rules/)
+    expect(view(SAMPLE_JOB)).not.toMatch(/Auditor<\/span>/)
+  })
+
+  test('each license shows its Scribe result and each Scribe payout its tx link', () => {
+    const scribe = { model: S, checks: [{ hash: lofi.hash, result: 'verified' as const }, { hash: market.hash, result: 'not_found' as const }], payouts: payTo(['Lowtide Loops']) }
+    const html = view(job({ scribe }), { payout })
+    expect(html).toMatch(/Scribe<\/span> verified/)
+    expect(html).toMatch(/Scribe<\/span> not found/)
+    expect(html).toContain(`href="${txLink('f'.repeat(64))}"`)
+  })
+
+  test('the Pay out button hides once the Scribe paid every artist in the reel, and shows otherwise', () => {
+    const names = [...new Set(SAMPLE_JOB.licenses.map((l) => l.artist))]
+    expect(view(job({ scribe: { model: S, checks: [], payouts: payTo(names) } }), { payout })).not.toContain('Pay out artists')
+    expect(view(job({ scribe: { model: S, checks: [], payouts: payTo(names.slice(1)) } }), { payout })).toContain('Pay out artists')
+    expect(view(job(), { payout })).toContain('Pay out artists')
+  })
+
+  test('the legend lists each agent’s model or off, and is absent on the sample', () => {
+    const html = view(job({ agents: { planner: P, auditor: null, scribe: S } }))
+    expect(html).toContain('agent-legend')
+    expect(html).toMatch(/Auditor<\/span> off/)
+    expect(html).toMatch(/Scribe<\/span> openai\/gpt-oss-120b/)
+    expect(view(SAMPLE_JOB)).not.toContain('agent-legend')
+  })
+
+  test('a Planner reel that never tried the exclusive drops its plan chip; the sample keeps it', () => {
+    expect(tagChips(view(job()))).toBe(4)
+    expect(tagChips(view(job({ trace: job().trace.filter((d) => d.assetType !== 'exclusive') })))).toBe(3)
+    expect(tagChips(view(SAMPLE_JOB))).toBe(4)
+  })
+
+  test('model text in pick.why and audit.reason is escaped', () => {
+    const bad = '<img src=x onerror=alert(1)>'
+    const html = view(job({}, { why: bad, veto: bad }))
+    expect(html).not.toContain('<img src=x')
+    expect(html).toContain('&lt;img src=x')
+  })
+
+  test('the receipt carries no pick, audit or recap text', () => {
+    const j = { ...job(), recap: 'm: RECAP-TEXT' }
+    const html = renderToStaticMarkup(createElement(Receipt, { job: j, backHref: '/r' }))
+    for (const text of [html, receiptJson(j)]) expect(text).not.toMatch(/PICK-WHY|APPROVE-REASON|VETO-REASON|RECAP-TEXT/)
+  })
 })

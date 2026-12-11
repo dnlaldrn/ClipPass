@@ -1,5 +1,6 @@
 import type { JobStatus, JobView } from '@clippass/shared'
-import { agentWorking, checkoutEnded, isTerminalVelo, MAX_FAILED_POLLS, needsDoneCue, pollingEnded, showServerDown } from './jobState'
+import { agentWorking, checkoutEnded, isTerminalVelo, MAX_FAILED_POLLS, needsDoneCue, pollingEnded, scribePaidAll, showServerDown } from './jobState'
+import { SAMPLE_JOB } from './sample'
 
 const job = (status: JobStatus, veloStatus: string | null) => ({ status, veloStatus }) as JobView
 
@@ -43,4 +44,13 @@ test('the done cue plays once: when the line arrives, or on the flip if it never
   expect(needsDoneCue('running', 'done', true)).toBe(false) // the done line already played it
   expect(needsDoneCue('done', 'done', false)).toBe(false)
   expect(needsDoneCue(null, 'done', false)).toBe(false) // opened on a finished reel
+})
+
+test('scribePaidAll is true only when every artist in the reel was paid', () => {
+  const names = [...new Set(SAMPLE_JOB.licenses.map((l) => l.artist))]
+  const paid = (ns: string[]): JobView => ({ ...SAMPLE_JOB, scribe: { model: 'm', checks: [], payouts: ns.map((name) => ({ artist: 'lowtide', name, amount: '1', hash: 'h' })) } })
+  expect(scribePaidAll(paid(names))).toBe(true)
+  expect(scribePaidAll(paid(names.slice(1)))).toBe(false) // one artist held back
+  expect(scribePaidAll(SAMPLE_JOB)).toBe(false) // no Scribe ran
+  expect(scribePaidAll({ ...paid(names), licenses: [] })).toBe(false)
 })
